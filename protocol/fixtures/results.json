@@ -607,6 +607,39 @@
           }
         ]
       }
+    },
+    {
+      "name": "mesh3d single tetrahedron",
+      "payload": {
+        "job_id": "job-3d-1",
+        "kind": "mesh3d",
+        "data": {
+          "bounds": [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+          "points": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+          "tets": [[0, 1, 2, 3]],
+          "point_fields": { "V": [0.0, 1.0, 1.0, 0.0] }
+        }
+      }
+    },
+    {
+      "name": "mesh3d with a nodal vector field and metrics",
+      "payload": {
+        "job_id": "job-3d-2",
+        "kind": "mesh3d",
+        "data": {
+          "bounds": [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+          "points": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0],
+                     [1.0, 1.0, 1.0]],
+          "tets": [[0, 1, 2, 3], [1, 2, 3, 4]],
+          "point_fields": { "V": [0.0, 1.0, 1.0, 0.0, 2.0] },
+          "point_vector_fields": {
+            "J": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 1.0, 0.0],
+                  [0.0, 1.0, 1.0]]
+          }
+        },
+        "metrics": { "resistance": 0.00336, "current": 297.6 },
+        "stats": { "cells": 2.0, "dofs": 5.0 }
+      }
     }
   ],
   "invalid": [
@@ -1676,6 +1709,106 @@
             "t": 0.5
           }
         ]
+      }
+    },
+    {
+      "name": "mesh3d dangling tetrahedron index",
+      "reason": "a tetrahedron may only reference nodes the payload carries",
+      "payload": {
+        "job_id": "job-3d-bad",
+        "kind": "mesh3d",
+        "data": {
+          "bounds": [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+          "points": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+          "tets": [[0, 1, 2, 9]],
+          "point_fields": { "V": [0.0, 1.0, 1.0, 0.0] }
+        }
+      }
+    },
+    {
+      "name": "mesh3d point field length mismatch",
+      "reason": "one value per node, in points order",
+      "payload": {
+        "job_id": "job-3d-bad",
+        "kind": "mesh3d",
+        "data": {
+          "bounds": [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+          "points": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+          "tets": [[0, 1, 2, 3]],
+          "point_fields": { "V": [0.0, 1.0, 1.0] }
+        }
+      }
+    },
+    {
+      "name": "mesh3d nodal vector field length mismatch",
+      "reason": "one [x, y, z] triple per node, in points order",
+      "payload": {
+        "job_id": "job-3d-bad",
+        "kind": "mesh3d",
+        "data": {
+          "bounds": [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+          "points": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+          "tets": [[0, 1, 2, 3]],
+          "point_fields": { "V": [0.0, 1.0, 1.0, 0.0] },
+          "point_vector_fields": { "J": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] }
+        }
+      }
+    },
+    {
+      "name": "mesh3d vector entry with only two components",
+      "reason": "a mesh3d vector is a triple; two components is a mesh2d payload under the wrong kind",
+      "payload": {
+        "job_id": "job-3d-bad",
+        "kind": "mesh3d",
+        "data": {
+          "bounds": [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+          "points": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+          "tets": [[0, 1, 2, 3]],
+          "point_fields": { "V": [0.0, 1.0, 1.0, 0.0] },
+          "point_vector_fields": { "J": [[1.0, 0.0], [0.0, 1.0], [0.0, 0.0], [1.0, 1.0]] }
+        }
+      }
+    },
+    {
+      "name": "mesh3d point with only two coordinates",
+      "reason": "a solid result's points carry three coordinates",
+      "payload": {
+        "job_id": "job-3d-bad",
+        "kind": "mesh3d",
+        "data": {
+          "bounds": [0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
+          "points": [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 0.0]],
+          "tets": [[0, 1, 2, 3]],
+          "point_fields": { "V": [0.0, 1.0, 1.0, 0.0] }
+        }
+      }
+    },
+    {
+      "name": "mesh3d bounds with only four entries",
+      "reason": "bounds are [xmin, ymin, zmin, xmax, ymax, zmax]",
+      "payload": {
+        "job_id": "job-3d-bad",
+        "kind": "mesh3d",
+        "data": {
+          "bounds": [0.0, 0.0, 1.0, 1.0],
+          "points": [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+          "tets": [[0, 1, 2, 3]],
+          "point_fields": { "V": [0.0, 1.0, 1.0, 0.0] }
+        }
+      }
+    },
+    {
+      "name": "mesh2d payload sent as mesh3d",
+      "reason": "the kind selects the schema of data; a triangulation is not a tetrahedral mesh",
+      "payload": {
+        "job_id": "job-3d-bad",
+        "kind": "mesh3d",
+        "data": {
+          "bounds": [0.0, 0.0, 1.0, 1.0],
+          "points": [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+          "triangles": [[0, 1, 2]],
+          "point_fields": { "V": [0.0, 1.0, 1.0] }
+        }
       }
     }
   ],

@@ -20,3 +20,4 @@ current answer cannot tell you why the previous one stopped being right.
 | [0003](0003-axisymmetric-axis-label.md) | The axis label belongs to the kind, not to a field | Accepted |
 | [0004](0004-a-mode-is-not-an-instant.md) | A mode is not an instant | Accepted |
 | [0005](0005-thin-about-physics-thick-about-claims.md) | Thin about physics, thick about claims | Accepted |
+| [0006](0006-three-dimensions.md) | Three dimensions, and the depth that was never written down | Accepted |

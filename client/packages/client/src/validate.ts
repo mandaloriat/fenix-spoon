@@ -14,16 +14,21 @@ import type {
   Axisymmetric2D,
   BoundarySpec,
   Bounds2D,
+  Bounds3D,
   FrameRef,
   Geometry,
   JobEvent,
   JobRequest,
   JobResult,
   ModeRef,
+  Point3D,
   Polygon2D,
   Region2D,
+  Region3D,
   Regions2D,
+  Regions3D,
   Series1DData,
+  Shape3D,
   SeriesAxis,
   SeriesTrace,
 } from './types.js';
@@ -74,6 +79,51 @@ function requireBounds(value: unknown): Bounds2D {
     fail('bounds must satisfy xmin < xmax and ymin < ymax');
   }
   return [xmin!, ymin!, xmax!, ymax!];
+}
+
+function requireBounds3D(value: unknown): Bounds3D {
+  if (!Array.isArray(value) || value.length !== 6) {
+    fail('bounds must be [xmin, ymin, zmin, xmax, ymax, zmax]');
+  }
+  const parsed = value.map((v, i) => requireNumber(v, `bounds[${i}]`));
+  for (let axis = 0; axis < 3; axis += 1) {
+    if (!(parsed[axis + 3]! > parsed[axis]!)) {
+      fail('bounds must satisfy xmin < xmax, ymin < ymax and zmin < zmax');
+    }
+  }
+  return parsed as Bounds3D;
+}
+
+/**
+ * One `[x, y, z]` triple per node, for every named vector field.
+ *
+ * A sibling of `requireVectorFields` rather than a widened version of it, and the reason is
+ * the check itself: a two-component entry in a `mesh3d` is a `mesh2d` payload under the wrong
+ * kind, and a helper that accepted either length would be exactly the one that let it through.
+ */
+function requireVectorFields3D(
+  value: unknown,
+  expected: number,
+  label: string,
+): Record<string, Point3D[]> {
+  if (value === undefined) return {};
+  if (!isRecord(value)) fail(`${label} must be an object`);
+  const out: Record<string, Point3D[]> = {};
+  for (const [name, vectors] of Object.entries(value)) {
+    if (!Array.isArray(vectors)) fail(`${label} ${name} must be an array`);
+    if (vectors.length !== expected) {
+      fail(`${label} ${name} has ${vectors.length} entries, expected ${expected}`);
+    }
+    out[name] = vectors.map((vector, i) => {
+      if (!Array.isArray(vector) || vector.length !== 3) {
+        fail(`${label} ${name}[${i}] must be [x, y, z]`);
+      }
+      return vector.map((component, k) =>
+        requireNumber(component, `${label} ${name}[${i}][${k}]`),
+      ) as Point3D;
+    });
+  }
+  return out;
 }
 
 function requireScalarMap(value: unknown, what: string): Record<string, number> {
@@ -215,7 +265,7 @@ function validateRegions(
  * selector families here would be a second place for them to drift, and the failure that
  * matters is losing the field, not accepting a malformed selector the server will refuse.
  */
-function validateBoundaries(value: unknown): BoundarySpec[] | undefined {
+function validateBoundaries(value: unknown, dimension: 2 | 3): BoundarySpec[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) fail('boundaries must be an array');
   const parsed = value.map((entry, i) => {
@@ -226,11 +276,55 @@ function validateBoundaries(value: unknown): BoundarySpec[] | undefined {
     if (!isRecord(entry.select) || typeof entry.select.type !== 'string') {
       fail(`boundary ${entry.name} needs a select with a type`);
     }
+    checkSelectorDimension(entry.select, entry.name, dimension);
     return entry as unknown as BoundarySpec;
   });
   const names = new Set(parsed.map((entry) => entry.name));
   if (names.size !== parsed.length) fail('boundary names must be unique within one geometry');
   return parsed;
+}
+
+/**
+ * Refuse a selector that names coordinates the geometry does not have (protocol 1.17).
+ *
+ * Mirrors the server rule rather than approximating it, because the failure it prevents is
+ * silent on both sides: a selector matching nothing is a boundary condition left out of the
+ * assembly, on a solve that runs and answers a different problem.
+ */
+function checkSelectorDimension(selector: Record<string, unknown>, name: string, dimension: 2 | 3): void {
+  if (selector.type === 'all_of') {
+    if (!Array.isArray(selector.of)) fail(`boundary ${name}: all_of needs an \`of\` array`);
+    for (const inner of selector.of) {
+      if (isRecord(inner) && typeof inner.type === 'string') {
+        checkSelectorDimension(inner, name, dimension);
+      }
+    }
+    return;
+  }
+  if (dimension === 2) {
+    if (selector.type === 'near' && selector.axis === 'z') {
+      fail(
+        `boundary ${name} selects \`near\` on axis 'z', but this geometry is a plane section ` +
+          'and has no third coordinate; the selector would match nothing',
+      );
+    }
+    if (selector.type === 'box3d') {
+      fail(`boundary ${name} uses a \`box3d\` selector on a plane geometry; use \`box\``);
+    }
+    return;
+  }
+  if (selector.type === 'box') {
+    fail(
+      `boundary ${name} uses a plane \`box\` selector on a solid geometry; use \`box3d\`. A ` +
+        "four-entry box here would have to mean 'unbounded in z', which is a guess",
+    );
+  }
+  if (selector.type === 'points') {
+    fail(
+      `boundary ${name} uses a \`points\` selector on a solid geometry: point ids name ` +
+        'vertices of a polygon2d outline, and a parametric solid has none',
+    );
+  }
 }
 
 /** `{...spread}` of an optional field, so an absent one stays absent rather than becoming null. */
@@ -240,7 +334,8 @@ function withBoundaries<T>(geometry: T, boundaries: BoundarySpec[] | undefined):
 
 export function validateGeometry(value: unknown): Geometry {
   if (!isRecord(value)) fail('geometry must be an object');
-  const boundaries = validateBoundaries(value.boundaries);
+  if (value.type === 'regions3d') return validateRegions3D(value);
+  const boundaries = validateBoundaries(value.boundaries, 2);
   if (value.type === 'domain2d') {
     const bounds = requireBounds(value.bounds);
     const obstacle = validatePolygon2D(value.obstacle, 'obstacle');
@@ -277,6 +372,176 @@ export function validateGeometry(value: unknown): Geometry {
     return withBoundaries(geometry, boundaries);
   }
   fail(`unknown geometry type ${JSON.stringify(value.type)}`);
+}
+
+/**
+ * A solid region map (protocol 1.17).
+ *
+ * Two rules of the plane map deliberately do **not** carry over. Regions are checked against
+ * `bounds` by their bounding box, since a primitive has no vertices; and partially overlapping
+ * solids are *allowed*, because OCC resolves them deterministically and painter's order says
+ * which material wins. See ADR 0006 decision 4 — the crossing rule lapsed on purpose.
+ */
+function validateRegions3D(value: Record<string, unknown>): Regions3D {
+  const bounds = requireBounds3D(value.bounds);
+  const boundaries = validateBoundaries(value.boundaries, 3);
+  if (!Array.isArray(value.regions) || value.regions.length === 0) {
+    fail('regions3d needs at least one region');
+  }
+  const regions = value.regions.map((entry, i) => validateRegion3D(entry, i, bounds));
+  const names = new Set(regions.map((region) => region.name));
+  if (names.size !== regions.length) fail('region names must be unique');
+  if (regions.every((region) => region.void === true)) {
+    fail('every region is void, so nothing is left to mesh');
+  }
+  const geometry: Regions3D = {
+    type: 'regions3d',
+    bounds,
+    regions,
+    background: requireScalarMap(value.background, 'background'),
+  };
+  return withBoundaries(geometry, boundaries);
+}
+
+function validateRegion3D(value: unknown, index: number, bounds: Bounds3D): Region3D {
+  if (!isRecord(value)) fail(`region ${index} must be an object`);
+  if (typeof value.name !== 'string' || value.name.length === 0) {
+    fail(`region ${index} needs a non-empty name`);
+  }
+  const isVoid = value.void === true;
+  const material = requireScalarMap(value.material, `region ${value.name} material`);
+  if (isVoid && Object.keys(material).length > 0) {
+    fail(
+      `region ${value.name} is void and also carries material: properties on an absence ` +
+        'describe nothing',
+    );
+  }
+  const shape = validateShape3D(value.shape, `region ${value.name}`);
+  requireInsideBounds3D(shape, bounds, `region ${value.name}`);
+  const region: Region3D = { name: value.name, shape, material };
+  return isVoid ? { ...region, void: true } : region;
+}
+
+function validateShape3D(value: unknown, what: string): Shape3D {
+  if (!isRecord(value) || typeof value.type !== 'string') fail(`${what} needs a shape with a type`);
+  if (value.type === 'box3d') {
+    const min = requirePoint3D(value.min, `${what} min`);
+    const max = requirePoint3D(value.max, `${what} max`);
+    for (let axis = 0; axis < 3; axis += 1) {
+      if (!(max[axis]! > min[axis]!)) fail(`${what}: box3d needs max > min on every axis`);
+    }
+    return { type: 'box3d', min, max };
+  }
+  if (value.type === 'cylinder3d') {
+    const shape = {
+      type: 'cylinder3d' as const,
+      base: requirePoint3D(value.base, `${what} base`),
+      axis: value.axis === undefined ? ([0, 0, 1] as Point3D) : requirePoint3D(value.axis, `${what} axis`),
+      height: requirePositive(value.height, `${what} height`),
+      radius: requirePositive(value.radius, `${what} radius`),
+      inner_radius: value.inner_radius === undefined ? 0 : requireNumber(value.inner_radius, `${what} inner_radius`),
+    };
+    if (shape.inner_radius < 0) fail(`${what}: inner_radius must be >= 0`);
+    if (shape.inner_radius >= shape.radius) {
+      fail(`${what}: a tube whose bore reaches its outer surface has no wall`);
+    }
+    requireDirection(shape.axis, what);
+    return shape;
+  }
+  if (value.type === 'helix3d') {
+    const shape = {
+      type: 'helix3d' as const,
+      base: requirePoint3D(value.base, `${what} base`),
+      axis: value.axis === undefined ? ([0, 0, 1] as Point3D) : requirePoint3D(value.axis, `${what} axis`),
+      inner_radius: requireNumber(value.inner_radius, `${what} inner_radius`),
+      outer_radius: requirePositive(value.outer_radius, `${what} outer_radius`),
+      width: requirePositive(value.width, `${what} width`),
+      pitch: requirePositive(value.pitch, `${what} pitch`),
+      turns: requirePositive(value.turns, `${what} turns`),
+    };
+    if (shape.inner_radius < 0) fail(`${what}: inner_radius must be >= 0`);
+    if (shape.inner_radius >= shape.outer_radius) {
+      fail(`${what}: helix3d inner_radius must be less than outer_radius`);
+    }
+    requireDirection(shape.axis, what);
+    // The refusal the width convention is *for*: `width` is measured perpendicular to the
+    // path, so the strip left between turns is computable from the payload — and a slot wider
+    // than the perpendicular turn spacing severs the body into disconnected pieces.
+    if (helixLandWidth(shape) <= 0) {
+      fail(
+        `${what}: a slot ${shape.width} m wide at pitch ${shape.pitch} m leaves no material ` +
+          'between consecutive turns; the cut severs the body',
+      );
+    }
+    return shape;
+  }
+  fail(`${what}: unknown solid type ${JSON.stringify(value.type)}`);
+}
+
+function helixMeanRadius(shape: { inner_radius: number; outer_radius: number }): number {
+  return 0.5 * (shape.inner_radius + shape.outer_radius);
+}
+
+function helixPathLength(shape: { inner_radius: number; outer_radius: number; pitch: number }): number {
+  return Math.hypot(2 * Math.PI * helixMeanRadius(shape), shape.pitch);
+}
+
+function helixLandWidth(
+  shape: { inner_radius: number; outer_radius: number; pitch: number; width: number },
+): number {
+  const spacing = (shape.pitch * 2 * Math.PI * helixMeanRadius(shape)) / helixPathLength(shape);
+  return spacing - shape.width;
+}
+
+function requirePoint3D(value: unknown, what: string): Point3D {
+  if (!Array.isArray(value) || value.length !== 3) fail(`${what} must be [x, y, z]`);
+  return value.map((component, i) => requireNumber(component, `${what}[${i}]`)) as Point3D;
+}
+
+function requirePositive(value: unknown, what: string): number {
+  const parsed = requireNumber(value, what);
+  if (!(parsed > 0)) fail(`${what} must be greater than 0`);
+  return parsed;
+}
+
+function requireDirection(axis: Point3D, what: string): void {
+  if (Math.hypot(axis[0], axis[1], axis[2]) === 0) {
+    fail(`${what}: axis must not be the zero vector; it names a direction`);
+  }
+}
+
+/**
+ * The solid's bounding box lies strictly inside the domain box.
+ *
+ * Conservative for a helix — the swept profile is padded by its own width rather than
+ * projected — because a box slightly too large refuses nothing that should be accepted, while
+ * one slightly too small would. Same arithmetic as the server's `aabb`.
+ */
+function requireInsideBounds3D(shape: Shape3D, bounds: Bounds3D, what: string): void {
+  let low: Point3D;
+  let high: Point3D;
+  if (shape.type === 'box3d') {
+    low = shape.min;
+    high = shape.max;
+  } else {
+    const axis = shape.axis ?? [0, 0, 1];
+    const length = Math.hypot(axis[0], axis[1], axis[2]);
+    const direction = axis.map((component) => component / length) as Point3D;
+    const span =
+      shape.type === 'cylinder3d' ? shape.height : shape.turns * shape.pitch + shape.width;
+    const radius = shape.type === 'cylinder3d' ? shape.radius : shape.outer_radius;
+    const end = shape.base.map((start, i) => start + direction[i]! * span) as Point3D;
+    const swell = direction.map((component) =>
+      radius * Math.sqrt(Math.max(0, 1 - component * component)),
+    );
+    low = shape.base.map((start, i) => Math.min(start, end[i]!) - swell[i]!) as Point3D;
+    high = shape.base.map((start, i) => Math.max(start, end[i]!) + swell[i]!) as Point3D;
+  }
+  for (let axis = 0; axis < 3; axis += 1) {
+    if (!(bounds[axis]! < low[axis]! && high[axis]! < bounds[axis + 3]!)) {
+      fail(`${what}: a region's bounding box must lie strictly inside the domain bounds`);
+    }
+  }
 }
 
 function outlinesCross(a: [number, number][], b: [number, number][]): boolean {
@@ -656,6 +921,58 @@ export function validateJobResult(value: unknown): JobResult {
         bounds,
         points,
         triangles,
+        point_fields: pointFields,
+        point_vector_fields: pointVectorFields,
+      },
+      stats,
+      series,
+      artifacts,
+      ...indexArtifacts(artifacts),
+    };
+  }
+
+  if (value.kind === 'mesh3d') {
+    const data = value.data;
+    const bounds = requireBounds3D(data.bounds);
+    if (!Array.isArray(data.points)) fail('mesh3d needs points');
+    const points = data.points.map((point, i) => {
+      if (!Array.isArray(point) || point.length !== 3) fail(`point ${i} must be [x, y, z]`);
+      return point.map((component, k) =>
+        requireNumber(component, `point ${i}[${k}]`),
+      ) as Point3D;
+    });
+    if (!Array.isArray(data.tets)) fail('mesh3d needs tets');
+    const tets = data.tets.map((tet, i) => {
+      if (!Array.isArray(tet) || tet.length !== 4) fail(`tetrahedron ${i} must be [i, j, k, l]`);
+      return tet.map((index, k) => {
+        const parsed = requireNumber(index, `tetrahedron ${i}[${k}]`);
+        if (!Number.isInteger(parsed) || parsed < 0 || parsed >= points.length) {
+          fail(`tetrahedron ${i} references node ${parsed} outside 0..${points.length - 1}`);
+        }
+        return parsed;
+      }) as [number, number, number, number];
+    });
+    if (!isRecord(data.point_fields)) fail('mesh3d needs a point_fields object');
+    const pointFields: Record<string, number[]> = {};
+    for (const [name, values] of Object.entries(data.point_fields)) {
+      const parsed = requireNumberArray(values, `point field ${name}`);
+      if (parsed.length !== points.length) {
+        fail(`point field ${name} has ${parsed.length} entries, expected ${points.length}`);
+      }
+      pointFields[name] = parsed;
+    }
+    const pointVectorFields = requireVectorFields3D(
+      data.point_vector_fields,
+      points.length,
+      'point vector field',
+    );
+    return {
+      job_id: value.job_id,
+      kind: 'mesh3d',
+      data: {
+        bounds,
+        points,
+        tets,
         point_fields: pointFields,
         point_vector_fields: pointVectorFields,
       },

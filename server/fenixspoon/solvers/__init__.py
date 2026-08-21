@@ -1,7 +1,8 @@
 """Solver adapters. Importing this package populates the registry with every
 solver whose dependencies are available in the current environment."""
 
-from . import mock_elasticity as _mock_elasticity  # noqa: F401  (registers itself)
+from . import mock_conduction3d as _mock_conduction3d  # noqa: F401  (registers itself)
+from . import mock_elasticity as _mock_elasticity  # noqa: F401
 from . import mock_electrostatics as _mock_electrostatics  # noqa: F401
 from . import mock_heat as _mock_heat  # noqa: F401
 from . import mock_heat_nonlinear as _mock_heat_nonlinear  # noqa: F401
@@ -29,6 +30,7 @@ from .registry import available_solvers, get_solver, register, registered_solver
 
 # The FEniCSx adapters register only if dolfinx + gmsh import cleanly.
 try:
+    from . import dolfinx_conduction3d as _dolfinx_conduction3d  # noqa: F401
     from . import dolfinx_elasticity as _dolfinx_elasticity  # noqa: F401
     from . import dolfinx_electrostatics as _dolfinx_electrostatics  # noqa: F401
     from . import dolfinx_heat as _dolfinx_heat  # noqa: F401

@@ -72,6 +72,67 @@ A meridian (r, z) half-section of a body of revolution (protocol 1.13, #100).
 | `background` | `dict[str, float]` | no | `{}` | Material outside every region (typically air or vacuum). |
 | `boundaries` | `list[BoundarySpec]` | no | `[]` | Named pieces of the boundary a load case can refer to (protocol 1.8, #85). Empty by default. The axis needs no entry to be treated as one — it is the natural condition — but naming it costs nothing new: `near` on axis `x` at 0.0. |
 
+## `Box3D`
+
+An axis-aligned rectangular solid — the general filler.
+
+| Field | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `type` | `'box3d'` | no | `'box3d'` |  |
+| `min` | `tuple[float, float, float]` | yes |  | Lower corner as [x, y, z], in metres. |
+| `max` | `tuple[float, float, float]` | yes |  | Upper corner as [x, y, z], in metres. |
+
+## `Cylinder3D`
+
+A circular cylinder, hollow when `inner_radius` is set.
+
+| Field | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `type` | `'cylinder3d'` | no | `'cylinder3d'` |  |
+| `base` | `tuple[float, float, float]` | yes |  | Centre of the base face, as [x, y, z] in metres. |
+| `axis` | `tuple[float, float, float]` | no | `(0.0, 0.0, 1.0)` | Direction of the axis; normalised on use, so only its direction matters. |
+| `height` | `float` | yes |  | Length along `axis`, in metres. |
+| `radius` | `float` | yes |  | Outer radius, in metres. |
+| `inner_radius` | `float` | no | `0.0` | Inner radius, in metres. Zero — the default — is a solid cylinder; anything larger makes a tube whose wall thickness is `radius - inner_radius`. |
+
+## `Helix3D`
+
+A helical slot: a rectangular profile swept along a helix, meant to be cut away.
+
+| Field | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `type` | `'helix3d'` | no | `'helix3d'` |  |
+| `base` | `tuple[float, float, float]` | yes |  | Point on the axis where the helix starts, as [x, y, z] in metres. |
+| `axis` | `tuple[float, float, float]` | no | `(0.0, 0.0, 1.0)` | Direction the helix advances along; normalised on use. |
+| `inner_radius` | `float` | yes |  | Inner radius of the radial band the cut sweeps through, in metres. |
+| `outer_radius` | `float` | yes |  | Outer radius of that band, in metres. |
+| `width` | `float` | yes |  | Slot width **perpendicular to the path**, in metres — the kerf of the cut, not its axial footprint. |
+| `pitch` | `float` | yes |  | Axial advance per full turn, in metres. |
+| `turns` | `float` | yes |  | Number of turns; fractional turns are allowed. |
+
+## `Region3D`
+
+A named solid: a primitive, material properties, and whether it is filled or cut.
+
+| Field | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `name` | `str` | yes |  | Unique within one geometry; used to label results. |
+| `shape` | `Box3D \| Cylinder3D \| Helix3D` | yes |  | The solid, with its bounding box inside `bounds`. |
+| `material` | `dict[str, float]` | no | `{}` | Solver-interpreted scalar properties, e.g. `sigma` (S/m) for conduction. Keys a solver does not recognise are ignored. Must be empty when `void` is set. |
+| `void` | `bool` | no | `False` | Cut this solid away instead of filling it (protocol 1.17). The precedent is `domain2d`, which cuts its obstacle out while `regions2d` fills — a helically cut tube needs both readings in one geometry, so it becomes a flag on the ordered list rather than a second list. Where in painter's order the cut sits is what the order is *for*. |
+
+## `Regions3D`
+
+A box filled with solid material regions (protocol 1.17, #25).
+
+| Field | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `type` | `'regions3d'` | yes |  |  |
+| `bounds` | `tuple[float, float, float, float, float, float]` | no | `(-0.05, -0.05, 0.0, 0.05, 0.05, 0.1)` | Outer box as [xmin, ymin, zmin, xmax, ymax, zmax], in metres. Minima before maxima, continuing the 2-D order. |
+| `regions` | `list[Region3D]` | yes |  | Solid regions in painter's order: where two overlap, the later one wins, and a `void` region cuts away everything placed before it. |
+| `background` | `dict[str, float]` | no | `{}` | Material outside every region. What that means is the solver's choice, exactly as for `regions2d`: a conduction adapter does not solve it at all. |
+| `boundaries` | `list[BoundarySpec]` | no | `[]` | Named pieces of the boundary a load case can refer to (protocol 1.8, #85). `part` (`outer`, `region:<name>`), `near` — including on `z` — and `box3d` resolve here; `points` and the plane `box` are refused. |
+
 ## `BoundarySpec`
 
 A named piece of a geometry's boundary (protocol 1.8, #85).
@@ -79,7 +140,7 @@ A named piece of a geometry's boundary (protocol 1.8, #85).
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `name` | `str` | yes |  | What a load case refers to. Unique within one geometry, and worth choosing as a convention — `root`/`tip` across a family of shapes is what makes one load case reusable on all of them. |
-| `select` | `PartSelector \| PointsSelector \| NearSelector \| BoxSelector \| AllOfSelector` | yes |  | Which part of the boundary this names. |
+| `select` | `PartSelector \| PointsSelector \| NearSelector \| BoxSelector \| Box3DSelector \| AllOfSelector` | yes |  | Which part of the boundary this names. |
 | `description` | `str \| null` | no | `None` | What this boundary is, for a caller reading the geometry. |
 
 ## `PartSelector`
@@ -107,7 +168,7 @@ Everything within `tol` of a coordinate value — the dolfinx idiom, as data.
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `type` | `'near'` | no | `'near'` |  |
-| `axis` | `'x' \| 'y'` | yes |  | Which coordinate is being tested. |
+| `axis` | `'x' \| 'y' \| 'z'` | yes |  | Which coordinate slot is being tested. `z` is only meaningful on a solid geometry and is **refused** on the plane kinds (protocol 1.17): a selector naming a coordinate the geometry does not have would resolve to a predicate false everywhere, which is a condition applied to nothing.  The name is the *slot*, not a physical axis — for an `axisymmetric2d` section `x` is the radius. See ADR 0003. |
 | `value` | `float` | yes |  | The value it must be near. |
 | `tol` | `float` | no | `1e-09` | Half-width of the band, in metres. |
 
@@ -119,6 +180,15 @@ Everything inside an axis-aligned rectangle. `near` for a strip, this for a corn
 |---|---|---|---|---|
 | `type` | `'box'` | no | `'box'` |  |
 | `bounds` | `tuple[float, float, float, float]` | yes |  | Inclusive `[xmin, ymin, xmax, ymax]`. |
+
+## `Box3DSelector`
+
+Everything inside an axis-aligned box — the solid counterpart of :class:`BoxSelector`.
+
+| Field | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `type` | `'box3d'` | no | `'box3d'` |  |
+| `bounds` | `tuple[float, float, float, float, float, float]` | yes |  | Inclusive `[xmin, ymin, zmin, xmax, ymax, zmax]`. |
 
 ## `AllOfSelector`
 
@@ -221,7 +291,7 @@ What `GET /api/v1/jobs/{id}/result` returns once a job is `done`.
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `job_id` | `str` | yes |  | The job this result belongs to. |
-| `kind` | `'grid2d' \| 'mesh2d' \| 'series1d'` | yes |  | Selects the schema of `data`: `Grid2DData`, `Mesh2DData` or `Series1DData`. `series1d` was added in protocol 1.5 for answers that are curves rather than fields — a sweep, a convergence history. |
+| `kind` | `'grid2d' \| 'mesh2d' \| 'mesh3d' \| 'series1d'` | yes |  | Selects the schema of `data`: `Grid2DData`, `Mesh2DData`, `Mesh3DData` or `Series1DData`. `series1d` was added in protocol 1.5 for answers that are curves rather than fields — a sweep, a convergence history — and `mesh3d` in 1.17 for the first results whose points have three coordinates.  There is deliberately no `grid3d`: a raster's sample count goes as the cube, and a tetrahedral mesh already carries everything a consumer would ask one for. See ADR 0006 decision 5. |
 | `data` | `dict[str, Any]` | yes |  | The field data, shaped according to `kind`. |
 | `stats` | `dict[str, float]` | no | `{}` | What the solve cost — `cells`, `dofs`, `iterations`, `seconds`. Keys are server-defined and all optional: display them, never branch on one existing. |
 | `metrics` | `dict[str, float]` | no | `{}` | The engineering answer: the scalars this capability declared, keyed by the names `GET /capabilities/{name}?sections=metrics` reports. Added in protocol 1.3. Distinct from `stats`, which is what the solve *cost* — `t_max` and `t_rise` moved here from `stats` in 1.3 for exactly that reason. |
@@ -255,6 +325,18 @@ An unstructured triangle mesh with one value per node per field.
 | `triangles` | `list[tuple[int, int, int]]` | yes |  | Each triangle as three indices into `points`. |
 | `point_fields` | `dict[str, list[float]]` | yes |  | Field name to one value per node, in `points` order. |
 | `point_vector_fields` | `dict[str, list[tuple[float, float]]]` | no | `{}` | Field name to one `[x, y]` pair per node, in `points` order. |
+
+## `Mesh3DData`
+
+An unstructured tetrahedral mesh with one value per node per field (protocol 1.17).
+
+| Field | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `bounds` | `tuple[float, float, float, float, float, float]` | yes |  | Bounding box of the mesh, as [xmin, ymin, zmin, xmax, ymax, zmax] — minima before maxima, continuing the order the 2-D kinds use. |
+| `points` | `list[tuple[float, float, float]]` | yes |  | Node coordinates as [x, y, z] triples. |
+| `tets` | `list[tuple[int, int, int, int]]` | yes |  | Each tetrahedron as four indices into `points`. |
+| `point_fields` | `dict[str, list[float]]` | yes |  | Field name to one value per node, in `points` order. |
+| `point_vector_fields` | `dict[str, list[tuple[float, float, float]]]` | no | `{}` | Field name to one [x, y, z] triple per node, in `points` order. |
 
 ## `Series1DData`
 
@@ -386,7 +468,7 @@ The `fields` level: the arrays, in full, because somebody asked for them by name
 
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `kind` | `str` | yes |  | `grid2d` or `mesh2d`; selects the shape of `data`. |
+| `kind` | `str` | yes |  | `grid2d`, `mesh2d` or `mesh3d`; selects the shape of `data`. |
 | `data` | `dict[str, Any]` | yes |  | The full field payload. |
 
 ## `ArtifactView`
@@ -409,11 +491,13 @@ One bounded question about one field.
 | Field | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `field` | `str` | yes |  | Scalar field name, as the result carries it (`T`, `speed`). |
-| `op` | `'max' \| 'min' \| 'mean' \| 'integral' \| 'at_point' \| 'over_region' \| 'section' \| 'sample' \| 'hotspots'` | yes |  | What to compute. |
-| `at` | `list[float] \| null` | no | `None` | `[x, y]` for `at_point`. |
-| `start` | `list[float] \| null` | no | `None` | `[x, y]` start for `section`. |
-| `end` | `list[float] \| null` | no | `None` | `[x, y]` end for `section`. |
-| `samples` | `int \| null` | no | `None` | Sample budget for `section` and `sample`. Capped server-side — an uncapped budget is the whole field with extra steps. |
+| `op` | `'max' \| 'min' \| 'mean' \| 'integral' \| 'at_point' \| 'over_region' \| 'section' \| 'sample' \| 'hotspots' \| 'slice'` | yes |  | What to compute. |
+| `at` | `list[float] \| null` | no | `None` | `[x, y]` for `at_point` — `[x, y, z]` on a `mesh3d`. As many numbers as the result has dimensions, and a mismatch is refused rather than padded. |
+| `start` | `list[float] \| null` | no | `None` | `[x, y]` (or `[x, y, z]`) start for `section`. |
+| `end` | `list[float] \| null` | no | `None` | `[x, y]` (or `[x, y, z]`) end for `section`. |
+| `axis` | `'x' \| 'y' \| 'z' \| null` | no | `None` | Plane normal for `slice`; `mesh3d` only. |
+| `value` | `float \| null` | no | `None` | Where along `axis` the `slice` plane sits. |
+| `samples` | `int \| null` | no | `None` | Sample budget for `section` and `sample`, or the per-side resolution of a `slice`. Capped server-side — an uncapped budget is the whole field with extra steps — and `slice` has a ceiling of its own, since its answer is a picture. |
 | `count` | `int \| null` | no | `None` | How many `hotspots` to return. |
 | `minimum` | `bool` | no | `False` | For `hotspots`: find the coldest rather than the hottest. |
 | `region` | `str \| null` | no | `None` | Region name for `over_region`. Resolved against the geometry the job recorded in its workspace provenance. |

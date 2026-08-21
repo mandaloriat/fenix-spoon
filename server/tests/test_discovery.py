@@ -15,7 +15,7 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
-from geometries import ROD_ON_AXIS, SLAB, SOLENOID, UNIFORM_BEAM
+from geometries import CUT_SLEEVE, ROD_ON_AXIS, SLAB, SOLENOID, UNIFORM_BEAM
 from pydantic import ValidationError
 
 from fenixspoon.core import FenixSpoonCore, discovery, errors
@@ -54,6 +54,11 @@ SMOKE = {
     # Four steps, not a converged run: these tests ask which keys come back, and a
     # transient's cost is cells times steps.
     "mock.transient_heat2d": (SOLENOID, {"resolution": 32, "steps": 4, "duration": 10.0}),
+    # The first solid (#25). `along` is large and `around` small on purpose and not as an
+    # economy: a helical slot of ordinary pitch is nearly circumferential, so the structure
+    # that has to be resolved is axial — and a lattice too coarse for the slot is refused by
+    # the adapter rather than solved, which is the whole point of the capability.
+    "mock.conduction3d": (CUT_SLEEVE, {"around": 32, "along": 420, "layers": 1}),
 }
 
 #: The FEniCSx half, exercised only by `pytest -m fenics` in the dolfinx image. Without
@@ -75,6 +80,10 @@ FENICS_SMOKE = {
     "dolfinx.electrostatics_axi2d": (ROD_ON_AXIS, {"mesh_size": 5.0e-4}),
     "dolfinx.modal2d": (UNIFORM_BEAM, {"mesh_size": 0.05, "n_modes": 4, "mode": 4}),
     "dolfinx.heat_nonlinear2d": (SLAB, {"mesh_size": 0.04}),
+    # The coarsest mesh that still separates a half-millimetre slot. Below it the resistance
+    # falls toward the uncut tube's — a wrong answer rather than an imprecise one — which is
+    # why the adapter's own "coarse mesh" example is this size and not a rounder number.
+    "dolfinx.conduction3d": (CUT_SLEEVE, {"mesh_size": 1.6e-3, "segments_per_turn": 16}),
 }
 
 
@@ -642,18 +651,26 @@ def test_an_adapter_that_declares_no_assumptions_says_so_with_an_empty_list(core
     assert "assumptions" in described.model_dump(exclude_none=True)
 
 
-def test_every_shipped_adapter_declares_its_assumptions():
+def test_every_shipped_adapter_says_what_the_third_dimension_is_doing():
     """Unlike the other declarations, an empty list here is worth refusing.
 
-    Every physical model assumes something — these are all 2-D, for a start — so "no
-    assumptions declared" means *undeclared*, not unconditionally valid. The default exists for
-    a third-party adapter written against protocol 1.3; it is not for the adapters in this
-    repository, which are exactly the ones #70 was filed about.
+    Every physical model assumes something, so "no assumptions declared" means *undeclared*,
+    not unconditionally valid. The default exists for a third-party adapter written against
+    protocol 1.3; it is not for the adapters in this repository, which are exactly the ones
+    #70 was filed about.
+
+    The specific thing every one of them must answer is **what the third dimension is doing**,
+    and until protocol 1.17 there were two answers, both spelled `two_dimensional`: a prism
+    per unit depth, or a body of revolution. `regions3d` adds the third, and this test is
+    where that shows: the requirement was never "declare that you are 2-D", it was "do not
+    leave a caller to guess", and an adapter that models the solid says so under its own name.
     """
+    answers = {"two_dimensional", "three_dimensional"}
     for cls in registered_solvers():
         assert cls.assumptions, f"{cls.name} declares no assumptions"
-        assert any(a.name == "two_dimensional" for a in cls.assumptions), (
-            f"{cls.name} is a 2-D solver and does not say so"
+        assert any(a.name in answers for a in cls.assumptions), (
+            f"{cls.name} does not say what its third dimension is doing; declare one of "
+            f"{sorted(answers)}"
         )
 
 

@@ -47,10 +47,12 @@ here is resolving the job, resolving a named region against the workspace, and t
 from typing import Any, Literal
 
 import numpy as np
-from pydantic import BaseModel, Field, computed_field, model_validator
+from pydantic import BaseModel, Field, TypeAdapter, computed_field, model_validator
 
+from .. import boundaries
 from .. import fields as fieldlib
 from ..frames import FrameRef, check_frame_count, frames_of
+from ..geometry import Shape3D
 from ..modes import ModeRef, check_mode_count, modes_of
 from ..series import Series1DData
 from ..store import ResultSummary
@@ -224,7 +226,9 @@ class ArtifactView(BaseModel):
 class FieldsView(BaseModel):
     """The `fields` level: the arrays, in full, because somebody asked for them by name."""
 
-    kind: str = Field(description="`grid2d` or `mesh2d`; selects the shape of `data`.")
+    kind: str = Field(
+        description="`grid2d`, `mesh2d` or `mesh3d`; selects the shape of `data`."
+    )
     data: dict[str, Any] = Field(description="The full field payload.")
 
 
@@ -308,18 +312,42 @@ class FieldQuery(BaseModel):
 
     field: str = Field(description="Scalar field name, as the result carries it (`T`, `speed`).")
     op: Literal[
-        "max", "min", "mean", "integral", "at_point", "over_region", "section", "sample", "hotspots"
+        "max",
+        "min",
+        "mean",
+        "integral",
+        "at_point",
+        "over_region",
+        "section",
+        "sample",
+        "hotspots",
+        "slice",
     ] = Field(description="What to compute.")
     at: list[float] | None = Field(
-        default=None, description="`[x, y]` for `at_point`."
+        default=None,
+        description=(
+            "`[x, y]` for `at_point` — `[x, y, z]` on a `mesh3d`. As many numbers as the "
+            "result has dimensions, and a mismatch is refused rather than padded."
+        ),
     )
-    start: list[float] | None = Field(default=None, description="`[x, y]` start for `section`.")
-    end: list[float] | None = Field(default=None, description="`[x, y]` end for `section`.")
+    start: list[float] | None = Field(
+        default=None, description="`[x, y]` (or `[x, y, z]`) start for `section`."
+    )
+    end: list[float] | None = Field(
+        default=None, description="`[x, y]` (or `[x, y, z]`) end for `section`."
+    )
+    axis: Literal["x", "y", "z"] | None = Field(
+        default=None, description="Plane normal for `slice`; `mesh3d` only."
+    )
+    value: float | None = Field(
+        default=None, description="Where along `axis` the `slice` plane sits."
+    )
     samples: int | None = Field(
         default=None,
         description=(
-            "Sample budget for `section` and `sample`. Capped server-side — an uncapped "
-            "budget is the whole field with extra steps."
+            "Sample budget for `section` and `sample`, or the per-side resolution of a "
+            "`slice`. Capped server-side — an uncapped budget is the whole field with extra "
+            "steps — and `slice` has a ceiling of its own, since its answer is a picture."
         ),
     )
     count: int | None = Field(default=None, description="How many `hotspots` to return.")
@@ -414,18 +442,23 @@ def build(
 
 
 def region_selection(
-    geometry_body: dict[str, Any], region: str, xy: np.ndarray
+    geometry_body: dict[str, Any], region: str, coords: np.ndarray
 ) -> np.ndarray:
-    """Boolean mask of which sample points fall inside a named region of a `regions2d`.
+    """Boolean mask of which sample points fall inside a named region of a region map.
 
     Lives here rather than in :mod:`fenixspoon.fields` because it is the one part of a query
     that needs to know what a *geometry* is, and fields.py deliberately does not.
+
+    A solid region resolves through :func:`fenixspoon.boundaries.inside`, which is the same
+    containment test its named boundaries and a mock adapter's material assignment use. Three
+    consumers, one definition of what "inside the core" means.
     """
     regions = geometry_body.get("regions")
     if not regions:
         raise errors.RegionUnavailable(
             region,
-            "the geometry has no named regions; `over_region` needs a `regions2d` geometry",
+            "the geometry has no named regions; `over_region` needs a region map "
+            "(`regions2d`, `axisymmetric2d` or `regions3d`)",
         )
     names = [entry.get("name") for entry in regions]
     match = next((entry for entry in regions if entry.get("name") == region), None)
@@ -433,5 +466,8 @@ def region_selection(
         raise errors.RegionUnavailable(
             region, f"this geometry has regions {sorted(n for n in names if n)}"
         )
+    if geometry_body.get("type") == "regions3d":
+        shape = TypeAdapter(Shape3D).validate_python(match["shape"])
+        return boundaries.inside(shape, np.asarray(coords, dtype=float).T)
     polygon = np.asarray(match["shape"]["points"], dtype=float)
-    return fieldlib.points_in_polygon(xy, polygon)
+    return fieldlib.points_in_polygon(coords, polygon)

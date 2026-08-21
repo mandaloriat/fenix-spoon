@@ -13,13 +13,13 @@ protocol version below is shared: `rpc.describe` reports it too.
 
 ## Versioning
 
-The protocol is versioned `MAJOR.MINOR`, currently **1.16**, and a server reports what it
+The protocol is versioned `MAJOR.MINOR`, currently **1.17**, and a server reports what it
 speaks:
 
 ### `GET /api/v1/version`
 
 ```json
-{ "protocol": "1.16", "implementation": "0.1.0", "api_path": "/api/v1" }
+{ "protocol": "1.17", "implementation": "0.1.0", "api_path": "/api/v1" }
 ```
 
 **The one route that never requires an API key.** A client needs to know whether it can talk
@@ -615,7 +615,8 @@ the same object `/solvers` embeds, fetched deliberately. Or pass `?inline_schema
 
 ## Geometry
 
-Geometry payloads are a discriminated union on `type`. Three kinds exist.
+Geometry payloads are a discriminated union on `type`. Four kinds exist — three plane sections
+and one solid.
 
 ### `domain2d` — a domain with a hole
 
@@ -727,10 +728,89 @@ the first coordinate, which for this kind is r. Why the kind carries the claim t
 coordinate is a radius, rather than a field on the payload saying so, is
 [ADR 0003](adr/0003-axisymmetric-axis-label.md).
 
+### `regions3d` — a box filled with solids
+
+*Added in protocol 1.17 ([#25](https://github.com/mandaloriat/fenix-spoon/issues/25)).*
+
+The first kind whose points have three coordinates. It is the same **filled region map** as
+`regions2d` and `axisymmetric2d` — painter's order, later wins, an open scalar `material`
+dict, a `background` whose meaning is the solver's choice — read against a body rather than a
+section.
+
+```json
+{
+  "type": "regions3d",
+  "bounds": [-0.02, -0.02, -0.005, 0.02, 0.02, 0.105],
+  "regions": [
+    { "name": "core",
+      "shape": { "type": "cylinder3d", "base": [0, 0, 0], "height": 0.1, "radius": 0.008 },
+      "material": { "eps_r": 3.5 } },
+    { "name": "conductor",
+      "shape": { "type": "cylinder3d", "base": [0, 0, 0], "height": 0.1,
+                 "radius": 0.010, "inner_radius": 0.008 },
+      "material": { "sigma": 5.8e7 } },
+    { "name": "slot", "void": true,
+      "shape": { "type": "helix3d", "base": [0, 0, 0],
+                 "inner_radius": 0.0075, "outer_radius": 0.0105,
+                 "width": 0.0005, "pitch": 0.004, "turns": 24 } }
+  ]
+}
+```
+
+**What the kind buys is a refusal, and it is depth.** Every plane kind carries an unwritten
+"per unit depth" — unwritten because in two dimensions there is nowhere to write it — so a
+conduction solve over a `regions2d` returns a *sheet* resistance, and a caller who meant a
+real body can neither say so nor be told. That is the same failure `axisymmetric2d` was
+admitted to prevent, closed from the other side: 1.13 made the first coordinate a radius, and
+1.17 makes the third coordinate exist. A plane solver receiving this kind returns `422`.
+
+Three further refusals arrive with it, and all three make the **existing** kinds stricter:
+
+- **`near` accepts `z`, and the plane kinds reject it.** A selector naming a coordinate the
+  geometry does not have would resolve to a predicate false everywhere — a condition applied
+  to nothing, which is the failure [#85](https://github.com/mandaloriat/fenix-spoon/issues/85)
+  exists to prevent.
+- **`box` and `box3d` refuse each other.** A four-entry box on a solid would have to mean
+  "unbounded in z"; a six-entry one on a plane section would make its z entries decoration.
+  Both readings are inventions, so a closed discriminated pair says so instead.
+- **`points` is refused on a solid.** Point ids name vertices of a `polygon2d` outline, and a
+  parametric primitive has none. Select a solid boundary with `part` (`outer`,
+  `region:<name>`), `near` or `box3d`.
+
+The shapes are parametric solids rather than a boundary representation, and that is what keeps
+1.8 and 1.9 working in three dimensions — a face of a primitive is addressable *because* the
+protocol constructed it:
+
+| shape | fields |
+|---|---|
+| `box3d` | `min`, `max`, each `[x, y, z]` |
+| `cylinder3d` | `base`, `axis` (default `[0,0,1]`), `height`, `radius`, `inner_radius` (default 0 — anything larger makes a tube) |
+| `helix3d` | `base`, `axis`, `inner_radius`, `outer_radius`, `width`, `pitch`, `turns` |
+
+`helix3d.width` is measured **perpendicular to the path** — the kerf of a cut, not its axial
+footprint. That is load-bearing rather than cosmetic: it makes the strip left between
+consecutive turns computable from the payload, so a slot that severs the body into
+disconnected pieces is refused at validation instead of discovered as a singular matrix.
+
+One field is new on a region. **`void: true` cuts the solid away instead of filling it.** The
+precedent is `domain2d`, which cuts its `obstacle` out while `regions2d` fills; a helically cut
+sleeve needs both readings in one geometry, so it is a flag on the ordered list rather than a
+second list — *when* the cut happens relative to the fills is the whole of what painter's order
+means. A `void` region carrying a non-empty `material` is rejected: properties on an absence
+describe nothing.
+
+Two rules of the plane map deliberately do **not** carry over, and
+[ADR 0006](adr/0006-three-dimensions.md) decision 4 is where that is argued: regions are
+checked against `bounds` by **bounding box** rather than vertex by vertex, since a primitive
+has no vertices; and **partially overlapping solids are allowed**, because OCC's `fragment`
+resolves them deterministically and painter's order already says which material wins.
+
 ### Common rules
 
 - `bounds`: `[xmin, ymin, xmax, ymax]`, with `xmin < xmax` and `ymin < ymax`. For
-  `axisymmetric2d` they are `[rmin, zmin, rmax, zmax]` and `rmin >= 0`.
+  `axisymmetric2d` they are `[rmin, zmin, rmax, zmax]` and `rmin >= 0`. For `regions3d` they
+  are `[xmin, ymin, zmin, xmax, ymax, zmax]` — minima before maxima, continuing the plane
+  order rather than interleaving as a mesher might.
 - `polygon2d.points`: ≥ 3 vertices, implicitly closed, strictly inside the bounds — except on the
   axis of an `axisymmetric2d` section, as above. Polygons must be **simple** —
   self-intersections are rejected at validation time because downstream meshers can hang on them.
@@ -742,7 +822,13 @@ Planned kinds: `spline2d` profiles, `step3d` (uploaded CAD). Neither is planned 
 wants to draw that shape* — [ADR 0005](adr/0005-thin-about-physics-thick-about-claims.md) is the
 test each has to pass first: what can a server refuse, or a consumer check, once the protocol
 knows the outline is a spline? `axisymmetric2d` passed it (`rmin >= 0`, the axis relaxation, the
-`422` above); these two have not been asked yet.
+`422` above), and so did `regions3d` (depth, `z`, the two boxes, `points`); these two have not
+been asked yet.
+
+`step3d` in particular is **not** what `regions3d` is a step toward, and
+[ADR 0006](adr/0006-three-dimensions.md) decision 7 is where the difference is written down:
+an imported face has no stable name, so a load case has nothing to bind to that survives a
+re-import. Parametric primitives are addressable because the protocol constructed them.
 
 ## Workspace objects
 
@@ -1171,6 +1257,31 @@ Result kinds:
   `{ "bounds": [...], "points": [[x, y], ...], "triangles": [[i, j, k], ...],
   "point_fields": { "<name>": [...] } }`. Triangle indices reference `points`; `cell_fields`
   is reserved for per-triangle data.
+- `mesh3d` (implemented, added in 1.17): unstructured tetrahedral mesh —
+  `{ "bounds": [xmin, ymin, zmin, xmax, ymax, zmax], "points": [[x, y, z], ...],
+  "tets": [[i, j, k, l], ...], "point_fields": { "<name>": [...] } }`. `mesh2d` with a
+  coordinate added everywhere it appears, so a consumer that walks one walks the other.
+
+  **There is deliberately no `grid3d`.** A raster's sample count goes as the cube, and a
+  tetrahedral mesh already carries everything a consumer would ask a raster for — see
+  [ADR 0006](adr/0006-three-dimensions.md) decision 5.
+
+  It is also the first result whose *inline* size is a design problem: a modest mesh is
+  megabytes where a `grid2d` was kilobytes. Nothing in the protocol special-cases it, because
+  the levers already exist — `FENIXSPOON_MAX_CELLS` refuses at **submit** from the adapter's
+  own cost estimate, the compact levels answer without the arrays, and the field queries above
+  never move one. What changes is that those stop being optimisations: an adapter emitting this
+  kind and not estimating its cost honestly is a defect rather than an omission.
+
+**Seeing a solid.** A **`slice`** query cuts an axis-aligned plane through a `mesh3d` and
+returns it as a `grid2d` payload — `{"op": "slice", "axis": "z", "value": 0.05, "samples": 48}`
+in, a `grid2d` out, with the samples that missed the body marked in `mask` exactly as an
+obstacle's are. That is the whole browser story for three dimensions: **a slice of a 3-D result
+is a 2-D result**, in the kind `<fs-viewer>` has drawn since 1.0, so a solid becomes visible
+without a WebGL backend and without the renderer becoming protocol. The full field travels as a
+VTK artifact for the tool that is good at it. It is the one operation here whose answer is meant
+to be *drawn* rather than reasoned about, so it has a resolution ceiling of its own rather than
+sharing the sample budget.
 
 ### `GET /api/v1/jobs/{job_id}/artifacts/{name}`
 
@@ -1202,12 +1313,17 @@ ran. Two consequences a client should expect:
 *Added in protocol 1.1 — additive, so it shares `/api/v1` with 1.0 and a 1.0 client is
 unaffected.*
 
-Both result kinds carry vectors in a map of their own, indexed exactly like the scalar one:
+Every field result kind carries vectors in a map of their own, indexed exactly like the scalar
+one:
 
 | kind | scalars | vectors |
 |---|---|---|
 | `grid2d` | `fields` — name → `ny*nx` numbers | `vector_fields` — name → `ny*nx` `[x, y]` pairs |
 | `mesh2d` | `point_fields` — name → one per node | `point_vector_fields` — name → one `[x, y]` per node |
+| `mesh3d` | `point_fields` — name → one per node | `point_vector_fields` — name → one `[x, y, z]` per node |
+
+A two-component entry in a `mesh3d` is refused rather than padded: it is a `mesh2d` payload
+under the wrong discriminator, and that is worth catching where it is cheap.
 
 ```json
 "vector_fields": { "velocity": [[1.0, 0.0], [0.9, 0.1], "..."] }

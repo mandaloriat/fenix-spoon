@@ -1,7 +1,7 @@
 # Changelog
 
 Notable changes to Fenix Spoon. The **wire protocol** has a version of its own
-(`MAJOR.MINOR`, currently 1.16) and its history is in
+(`MAJOR.MINOR`, currently 1.17) and its history is in
 [docs/04-wire-protocol.md](docs/04-wire-protocol.md); this file records what changed for the
 people who build on the toolkit, protocol bump or not.
 
@@ -16,7 +16,56 @@ promise yet.
 
 ## Unreleased
 
-*Nothing yet.*
+### Added — protocol 1.17: three dimensions, and the depth that was never written down (#25)
+
+The first geometry whose points have three coordinates, and the first result kind to match.
+
+**What the kind buys is a refusal.** Every plane kind carries an unwritten "per unit depth" —
+unwritten because in two dimensions there is nowhere to write it — so a conduction solve over a
+`regions2d` returns a *sheet* resistance, and a caller who meant a real body can neither say so
+nor be told. That is the same wrong-number-rather-than-an-error failure `axisymmetric2d` was
+admitted to prevent in 1.13, closed from the other side: 1.13 made the first coordinate a
+radius, 1.17 makes the third coordinate exist. The reasoning, and the admission test ADR 0005
+required it to pass first, are in [ADR 0006](docs/adr/0006-three-dimensions.md).
+
+- **`regions3d`** — a box filled with parametric solids: `box3d`, `cylinder3d` (hollow when
+  `inner_radius` is set) and `helix3d`. The same filled region map `regions2d` and
+  `axisymmetric2d` already are, with painter's order, an open scalar `material` dict and a
+  `background` whose meaning stays the solver's choice. One field is new on a region: **`void`**
+  cuts the solid away instead of filling it — the precedent is `domain2d`, which cuts its
+  obstacle out while `regions2d` fills, and a helically cut sleeve needs both readings at once.
+- **`mesh3d`** — `mesh2d` with a coordinate added everywhere it appears: three-component
+  points, four-node cells, three-component vectors. There is deliberately **no `grid3d`**.
+- **Three refusals that make the *existing* kinds stricter.** `near` accepts `z` and the plane
+  kinds reject it; `box` and the new `box3d` refuse each other; `points` is refused on a solid,
+  since point ids name polygon vertices and a primitive has none. Each replaces a selector that
+  would have resolved to a predicate false everywhere — a condition applied to nothing, which
+  is the failure #85 exists to prevent.
+- **`slice`** — a field query that cuts an axis-aligned plane through a `mesh3d` and returns it
+  as a **`grid2d`**. A slice of a 3-D result is a 2-D result, so a solid is visible in
+  `<fs-viewer>` with no new rendering code and the renderer stays out of the protocol.
+- **`mock.conduction3d` and `dolfinx.conduction3d`** — steady DC conduction through a
+  helically cut sleeve on a dielectric core, reporting end-to-end resistance. The mock unrolls
+  the wall and declares the `developed_wall` assumption; the FEniCSx adapter meshes the solid
+  and declares that it does not. Both are held to the unrolled closed form.
+
+### Changed
+
+- **`FENIXSPOON_MAX_CELLS` stops being a backstop.** A `mesh3d` is the first payload whose
+  *inline* size is a problem, and the cap already refuses at submit from the adapter's own
+  `estimate_cells` — so an adapter emitting this kind and not estimating honestly is a defect
+  rather than an omission. No new configuration.
+- **`FieldData.xy` is now `FieldData.coords`** in `fenixspoon.fields`, and carries two or three
+  columns. Internal, but it is the shape `over_region` passes through.
+- **`isFieldResult` in `@fenix-spoon/client` now admits a solid**, so the question "can the
+  canvas viewer draw this?" moved to the new **`isDrawableField`**. Widening the old check
+  silently would have let a page hand a tetrahedral mesh to the canvas and render nothing;
+  `<fs-viewer>` now takes `PlaneFieldResult` and says which query to reach for when given a
+  solid. A page that used `isFieldResult` as a drawability test should switch to the new name.
+- `test_every_shipped_adapter_declares_its_assumptions` is now
+  `test_every_shipped_adapter_says_what_the_third_dimension_is_doing`. The requirement was
+  never "declare that you are 2-D" — it was "do not leave a caller to guess" — and there are
+  three answers now instead of two.
 
 ## 0.1.0 — 2026-08-06
 

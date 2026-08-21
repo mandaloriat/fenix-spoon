@@ -29,10 +29,10 @@
 
 import {
   type Bounds2D,
-  type FieldResult,
+  type PlaneFieldResult,
   type Geometry,
   type JobResult,
-  isFieldResult,
+  isDrawableField,
 } from '@fenix-spoon/client';
 
 import {
@@ -121,7 +121,7 @@ export interface OverlayContext {
   toDomain(point: Point): Point;
   viewport: Bounds2D;
   plot: PlotSize;
-  result: FieldResult | null;
+  result: PlaneFieldResult | null;
 }
 
 const STYLE = `
@@ -228,7 +228,7 @@ export class FieldViewerElement extends HTMLElement {
   #readout: HTMLDivElement;
   #toolbarEl: HTMLDivElement;
 
-  #result: FieldResult | null = null;
+  #result: PlaneFieldResult | null = null;
   #field: string | null = null;
   #colormap: ColormapName = 'viridis';
   #contours = 0;
@@ -316,7 +316,7 @@ export class FieldViewerElement extends HTMLElement {
    * says so, rather than throwing or drawing a one-pixel picture of a curve — the axes, legend
    * and inverted-y convention a `C_p` plot needs belong to a separate widget.
    */
-  get result(): FieldResult | null {
+  get result(): PlaneFieldResult | null {
     // Deliberately narrower than the setter accepts. The setter takes any `JobResult`,
     // because a custom-element property is reachable from untyped JS and plain HTML; by the
     // time a value is stored it is known to be a field result, and saying so here saves every
@@ -325,10 +325,13 @@ export class FieldViewerElement extends HTMLElement {
   }
 
   set result(result: JobResult | null) {
-    if (result && !isFieldResult(result)) {
+    if (result && !isDrawableField(result)) {
       console.warn(
-        `<fs-viewer> draws 2-D fields; a "${result.kind}" result carries curves. ` +
-          'Read them with `resultSeries(result)` and plot them separately.',
+        `<fs-viewer> draws 2-D fields; a "${result.kind}" result is not one. ` +
+          (result.kind === 'series1d'
+            ? 'Read its curves with `resultSeries(result)` and plot them separately.'
+            : 'Cut a plane out of the solid with the `slice` field query and set the ' +
+              '`grid2d` it returns — that is the 3-D story, and it needs no new widget.'),
       );
       this.#result = null;
       this.#field = null;
@@ -1785,9 +1788,16 @@ export class FieldViewerElement extends HTMLElement {
  * The outlines a geometry carries: the obstacle of a `domain2d`, every region of a
  * `regions2d`. The domain rectangle itself is not one of them — it is the bounds, which is
  * what "fit domain" already frames.
+ *
+ * A solid has none, and returning nothing is the honest answer rather than a projection: the
+ * silhouette of a helically cut sleeve seen down its axis is a ring, which would be drawn over
+ * a slice with complete confidence and would be wrong for every slice but one. ADR 0001
+ * decision 4 is the same finding from the other side — a picture the widget cannot derive
+ * belongs to the page.
  */
 export function geometryPolygons(geometry: Geometry): Point[][] {
   if (geometry.type === 'domain2d') return [geometry.obstacle.points.map((p) => [...p] as Point)];
+  if (geometry.type === 'regions3d') return [];
   return geometry.regions.map((region) => region.shape.points.map((p) => [...p] as Point));
 }
 

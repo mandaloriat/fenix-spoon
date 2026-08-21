@@ -47,7 +47,7 @@ from .solvers.base import ProgressEvent  # noqa: F401  (re-export for consumers)
 #: repeating it on each event and result would be per-message overhead for something one
 #: call answers — see `GET /api/v1/version`, and `docs/04-wire-protocol.md` for the
 #: reasoning and the bump procedure.
-PROTOCOL_VERSION = "1.16"
+PROTOCOL_VERSION = "1.17"
 
 
 class ProtocolVersion(BaseModel):
@@ -158,6 +158,58 @@ class Mesh2DData(BaseModel):
         return self
 
 
+class Mesh3DData(BaseModel):
+    """An unstructured tetrahedral mesh with one value per node per field (protocol 1.17).
+
+    :class:`Mesh2DData` with a coordinate added everywhere it appears — three-component points,
+    four-node cells, three-component vectors. Nothing else about the shape changes, which is
+    the point: a consumer that already walks a `mesh2d` walks this the same way.
+
+    **This is the first result whose inline size is a design problem.** A modest mesh is
+    megabytes of JSON where a `grid2d` was kilobytes, and the answer is not here — it is
+    `FENIXSPOON_MAX_CELLS`, which refuses at *submit* from the adapter's own
+    :meth:`Solver.estimate_cells`, plus the compact levels and the field queries that never
+    move the array. An adapter that produces this kind and does not estimate its cost honestly
+    is a defect rather than an omission.
+    """
+
+    bounds: tuple[float, float, float, float, float, float] = Field(
+        description=(
+            "Bounding box of the mesh, as [xmin, ymin, zmin, xmax, ymax, zmax] — minima "
+            "before maxima, continuing the order the 2-D kinds use."
+        )
+    )
+    points: list[tuple[float, float, float]] = Field(
+        description="Node coordinates as [x, y, z] triples."
+    )
+    tets: list[tuple[int, int, int, int]] = Field(
+        description="Each tetrahedron as four indices into `points`."
+    )
+    point_fields: dict[str, list[float]] = Field(
+        description="Field name to one value per node, in `points` order."
+    )
+    point_vector_fields: dict[str, list[tuple[float, float, float]]] = Field(
+        default={},
+        description="Field name to one [x, y, z] triple per node, in `points` order.",
+    )
+
+    @model_validator(mode="after")
+    def _check(self) -> "Mesh3DData":
+        n = len(self.points)
+        for tet in self.tets:
+            if any(i < 0 or i >= n for i in tet):
+                raise ValueError(f"tetrahedron {tet} references a node outside 0..{n - 1}")
+        for name, values in self.point_fields.items():
+            if len(values) != n:
+                raise ValueError(f"point field {name!r} has {len(values)} entries, expected {n}")
+        for name, vectors in self.point_vector_fields.items():
+            if len(vectors) != n:
+                raise ValueError(
+                    f"point vector field {name!r} has {len(vectors)} entries, expected {n}"
+                )
+        return self
+
+
 class ArtifactRef(BaseModel):
     """A downloadable file the solver produced alongside the inline result."""
 
@@ -202,11 +254,15 @@ class ResultEnvelope(BaseModel):
     """What `GET /api/v1/jobs/{id}/result` returns once a job is `done`."""
 
     job_id: str = Field(description="The job this result belongs to.")
-    kind: Literal["grid2d", "mesh2d", "series1d"] = Field(
+    kind: Literal["grid2d", "mesh2d", "mesh3d", "series1d"] = Field(
         description=(
-            "Selects the schema of `data`: `Grid2DData`, `Mesh2DData` or `Series1DData`. "
-            "`series1d` was added in protocol 1.5 for answers that are curves rather than "
-            "fields — a sweep, a convergence history."
+            "Selects the schema of `data`: `Grid2DData`, `Mesh2DData`, `Mesh3DData` or "
+            "`Series1DData`. `series1d` was added in protocol 1.5 for answers that are curves "
+            "rather than fields — a sweep, a convergence history — and `mesh3d` in 1.17 for "
+            "the first results whose points have three coordinates.\n\n"
+            "There is deliberately no `grid3d`: a raster's sample count goes as the cube, and "
+            "a tetrahedral mesh already carries everything a consumer would ask one for. See "
+            "ADR 0006 decision 5."
         )
     )
     data: dict[str, Any] = Field(description="The field data, shaped according to `kind`.")
@@ -291,7 +347,12 @@ class ResultEnvelope(BaseModel):
 
     @model_validator(mode="after")
     def _check_data(self) -> "ResultEnvelope":
-        model = {"grid2d": Grid2DData, "mesh2d": Mesh2DData, "series1d": Series1DData}[self.kind]
+        model = {
+            "grid2d": Grid2DData,
+            "mesh2d": Mesh2DData,
+            "mesh3d": Mesh3DData,
+            "series1d": Series1DData,
+        }[self.kind]
         payload = model.model_validate(self.data)
         # One home per result, not two. A `series1d` result's curves are in `data` because
         # `kind` selects the schema of `data` and that invariant is worth more than the

@@ -3,13 +3,19 @@
 import numpy as np
 
 from fenixspoon.geometry import (
+    AllOfSelector,
     Axisymmetric2D,
     BoundarySpec,
+    Cylinder3D,
     Domain2D,
+    Helix3D,
     NearSelector,
+    PartSelector,
     Polygon2D,
     Region2D,
+    Region3D,
     Regions2D,
+    Regions3D,
 )
 
 
@@ -264,3 +270,109 @@ def slab_of(beta: float, k0: float = 50.0, t_ref: float = 20.0) -> Regions2D:
 
 #: The default slab: carbon steel, whose conductivity falls about 11% over a 280 K span.
 SLAB = slab_of(-4.0e-4)
+
+
+#: The part protocol 1.17 was built for: a helically cut conductive sleeve on a dielectric
+#: core (#25). A 10 mm tube with a 2 mm wall, 100 mm long, with a 0.5 mm spiral slot at 4 mm
+#: pitch taken out of it over 24 turns.
+#:
+#: The dimensions are here as names rather than inline so a test can compute the unrolled
+#: closed form from the same numbers the geometry is built from. A constant copied into the
+#: assertion is one that goes stale the moment the fixture moves, and the cross-validation
+#: this geometry exists for is exactly the thing that would then silently start passing.
+SLEEVE_RADIUS, SLEEVE_WALL, SLEEVE_LENGTH = 0.010, 0.002, 0.100
+SLEEVE_SLOT, SLEEVE_PITCH, SLEEVE_TURNS = 0.0005, 0.004, 24.0
+#: Copper, at the temperature the `isothermal` assumption pins the answer to.
+SLEEVE_SIGMA = 5.8e7
+
+CUT_SLEEVE = Regions3D(
+    bounds=(-0.02, -0.02, -0.005, 0.02, 0.02, 0.105),
+    regions=[
+        Region3D(
+            name="core",
+            shape=Cylinder3D(
+                base=(0.0, 0.0, 0.0),
+                height=SLEEVE_LENGTH,
+                radius=SLEEVE_RADIUS - SLEEVE_WALL,
+            ),
+            # Carried and not solved: a conduction capability reads `sigma` and this has
+            # none. It is here because the part has a core, and because the capability that
+            # wants `eps_r` is the next one rather than a different geometry.
+            material={"eps_r": 3.5},
+        ),
+        Region3D(
+            name="conductor",
+            shape=Cylinder3D(
+                base=(0.0, 0.0, 0.0),
+                height=SLEEVE_LENGTH,
+                radius=SLEEVE_RADIUS,
+                inner_radius=SLEEVE_RADIUS - SLEEVE_WALL,
+            ),
+            material={"sigma": SLEEVE_SIGMA},
+        ),
+        Region3D(
+            name="slot",
+            void=True,
+            # The cut band reaches past the wall on both sides, which is how a cut is
+            # specified in practice: a slot that stopped exactly at the surface would depend
+            # on the mesher agreeing about where the surface is.
+            shape=Helix3D(
+                base=(0.0, 0.0, 0.0),
+                inner_radius=SLEEVE_RADIUS - SLEEVE_WALL - 0.0005,
+                outer_radius=SLEEVE_RADIUS + 0.0005,
+                width=SLEEVE_SLOT,
+                pitch=SLEEVE_PITCH,
+                turns=SLEEVE_TURNS,
+            ),
+        ),
+    ],
+    boundaries=[
+        BoundarySpec(
+            name="lower",
+            description="The z = 0 end face of the conductor: one terminal.",
+            select=AllOfSelector(
+                of=[
+                    NearSelector(axis="z", value=0.0, tol=1e-6),
+                    PartSelector(of="region:conductor"),
+                ]
+            ),
+        ),
+        BoundarySpec(
+            name="upper",
+            description="The far end face of the conductor: the other terminal.",
+            select=AllOfSelector(
+                of=[
+                    NearSelector(axis="z", value=SLEEVE_LENGTH, tol=1e-6),
+                    PartSelector(of="region:conductor"),
+                ]
+            ),
+        ),
+    ],
+)
+
+
+def sleeve_resistance(
+    radius: float = SLEEVE_RADIUS,
+    wall: float = SLEEVE_WALL,
+    slot: float = SLEEVE_SLOT,
+    pitch: float = SLEEVE_PITCH,
+    turns: float = SLEEVE_TURNS,
+    sigma: float = SLEEVE_SIGMA,
+) -> float:
+    """DC resistance of a helically cut sleeve, from the unrolled strip.
+
+    The closed form the pair is cross-validated against, in the tradition of the Joukowski
+    circulation, the Kirsch concentration, `PL^3/3EI` and the coaxial `2*pi*eps*L/ln(b/a)`:
+    unroll the wall and the conductor is a straight ribbon of length `turns * path_length`
+    and cross-section `land * wall`, so `R = length / (sigma * area)`.
+
+    It is an *approximation*, and knowing in which direction is what makes it useful as a
+    check: it ignores the current spreading at the two ends of the slot and the solid rings
+    beyond it, both of which shorten the path, so a solve should come back a little **below**
+    this and converge toward it as the slot lengthens relative to the tube.
+    """
+    mean_radius = radius - 0.5 * wall
+    circumference = 2.0 * np.pi * mean_radius
+    path = np.hypot(circumference, pitch)
+    land = pitch * circumference / path - slot
+    return float(turns * path / (sigma * land * wall))
