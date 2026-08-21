@@ -136,6 +136,38 @@ def test_an_uncut_tube_matches_the_uniform_conductor_formula():
     assert result.metrics["resistance"] == pytest.approx(expected, rel=0.05)
 
 
+def test_a_quadratic_solve_still_serialises_a_four_node_mesh():
+    """`degree=2` solves quadratically and reports P1, and the payload has to say so.
+
+    A P2 space has ten dofs per tetrahedron. Reading the payload off it emits one coordinate
+    per dof — six nodes per cell that no tetrahedron references, and a `current_density` array
+    shorter than `points`, because that field is interpolated into P1. `Mesh3DData` refuses
+    the second outright, so the failure was a rejected result rather than a wrong one; the
+    first would have been silent. Raised by review on #110.
+
+    What the higher degree still buys is the *metrics*: the dissipation is assembled from the
+    quadratic solution before anything is serialised, so this asserts the resistance is close
+    to the P1 run rather than identical to it.
+    """
+    from fenixspoon.protocol import ResultEnvelope
+
+    quadratic = solve({"degree": 2})
+    points = quadratic.data["points"]
+    tets = quadratic.data["tets"]
+
+    # Every node is referenced by some cell: no orphan mid-edge dofs came through.
+    assert set(range(len(points))) == {node for tet in tets for node in tet}
+    for name, values in quadratic.data["point_fields"].items():
+        assert len(values) == len(points), name
+    # And it is a real envelope, which is the check that would have failed before the fix.
+    ResultEnvelope(job_id="j", kind="mesh3d", data=quadratic.data)
+
+    linear = solve({"degree": 1})
+    assert quadratic.metrics["resistance"] == pytest.approx(
+        linear.metrics["resistance"], rel=0.05
+    )
+
+
 def test_resistance_does_not_depend_on_the_applied_voltage(solved):
     driven = solve({"voltage": 25.0})
     assert driven.metrics["resistance"] == pytest.approx(

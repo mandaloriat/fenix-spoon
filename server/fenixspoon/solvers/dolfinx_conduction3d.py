@@ -435,8 +435,22 @@ class DolfinxConduction3D(Solver):
         metrics, warnings = _two_terminal(power, np.asarray(levels, dtype=float))
         metrics["power"] = power
 
-        points, tets, values = _p1_solid_data(space, potential)
-        density = _nodal_current_density(msh, space, potential, conductivity, len(points))
+        # The P1 view of the solution: the nodes a `mesh3d` payload carries. On a degree-2
+        # space this discards the mid-edge values, which is a serialisation decision rather
+        # than a loss — `mesh3d` cells are four-node tetrahedra, the protocol has no quadratic
+        # result kind, and every metric above was taken from the quadratic solution before
+        # this point.
+        #
+        # Reading the payload off the *solve* space instead is the bug this replaces: it emits
+        # one coordinate per dof, so a degree-2 run carries six nodes per cell that no
+        # tetrahedron references, and a `current_density` array shorter than `points` — which
+        # `Mesh3DData` refuses outright. Raised by review on #110.
+        linear = fem.functionspace(msh, ("Lagrange", 1))
+        points, tets, _ = _p1_solid_data(linear, fem.Function(linear))
+        nodal = fem.Function(linear)
+        nodal.interpolate(potential)
+        values = np.asarray(nodal.x.array.real, dtype=float)[: len(points)]
+        density = _nodal_current_density(msh, potential, conductivity, len(points))
 
         if params.write_vtk:
             _write_vtk_tets(
@@ -552,7 +566,13 @@ def _automatic_terminals(geometry: Regions3D, msh, params):
 
 
 def _p1_solid_data(space, potential):
-    """Extract the P1 tetrahedral mesh in dof ordering: points (N,3), tets (M,4), V (N,)."""
+    """Extract the P1 tetrahedral mesh in dof ordering: points (N,3), tets (M,4), V (N,).
+
+    ``space`` must be a **P1** space: `mesh3d` cells are four-node tetrahedra, so the
+    connectivity and the coordinates have to come from the space that has exactly those four
+    dofs per cell. Handed a higher-order space it would silently emit the interior dofs as
+    unreferenced nodes.
+    """
     points = space.tabulate_dof_coordinates()[:, :3].copy()
     msh = space.mesh
     cells = msh.topology.index_map(msh.topology.dim).size_local
@@ -561,7 +581,7 @@ def _p1_solid_data(space, potential):
     return points, tets, values
 
 
-def _nodal_current_density(msh, space, potential, conductivity, count):
+def _nodal_current_density(msh, potential, conductivity, count):
     """`|J| = sigma |grad V|` interpolated to the nodes.
 
     The gradient of a P1 field is constant per cell, so it is projected into a P1 space to get
