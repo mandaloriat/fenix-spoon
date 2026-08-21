@@ -149,6 +149,51 @@
           }
         ]
       }
+    },
+    {
+      "name": "helically cut sleeve on a dielectric core (regions3d)",
+      "payload": {
+        "type": "regions3d",
+        "bounds": [-0.02, -0.02, -0.005, 0.02, 0.02, 0.105],
+        "regions": [
+          { "name": "core",
+            "shape": { "type": "cylinder3d", "base": [0.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0],
+                       "height": 0.1, "radius": 0.008 },
+            "material": { "eps_r": 3.5 } },
+          { "name": "conductor",
+            "shape": { "type": "cylinder3d", "base": [0.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0],
+                       "height": 0.1, "radius": 0.01, "inner_radius": 0.008 },
+            "material": { "sigma": 58000000.0 } },
+          { "name": "slot", "void": true,
+            "shape": { "type": "helix3d", "base": [0.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0],
+                       "inner_radius": 0.007, "outer_radius": 0.0105,
+                       "width": 0.0005, "pitch": 0.004, "turns": 24.0 } }
+        ],
+        "boundaries": [
+          { "name": "lower", "select": { "type": "all_of", "of": [
+            { "type": "near", "axis": "z", "value": 0.0, "tol": 1e-06 },
+            { "type": "part", "of": "region:conductor" }] } },
+          { "name": "upper", "select": { "type": "all_of", "of": [
+            { "type": "near", "axis": "z", "value": 0.1, "tol": 1e-06 },
+            { "type": "part", "of": "region:conductor" }] } }
+        ]
+      }
+    },
+    {
+      "name": "a solid box selected by a box3d corner",
+      "payload": {
+        "type": "regions3d",
+        "bounds": [-1.0, -1.0, -1.0, 1.0, 1.0, 1.0],
+        "regions": [
+          { "name": "block",
+            "shape": { "type": "box3d", "min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.5] },
+            "material": { "sigma": 1.0 } }
+        ],
+        "boundaries": [
+          { "name": "corner",
+            "select": { "type": "box3d", "bounds": [-0.6, -0.6, -0.6, 0.0, 0.0, 0.0] } }
+        ]
+      }
     }
   ],
   "invalid": [
@@ -298,6 +343,140 @@
               "points": [[0.001, -0.005], [0.005, -0.005], [0.005, 0.005], [0.001, 0.005]]
             }
           }
+        ]
+      }
+    },
+    {
+      "name": "plane geometry selecting on z",
+      "reason": "a plane section has no third coordinate; the selector would match nothing and leave the condition out of the assembly",
+      "payload": {
+        "type": "regions2d",
+        "bounds": [-1.0, -1.0, 1.0, 1.0],
+        "regions": [{ "name": "a", "shape": { "type": "polygon2d", "points": [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] }, "material": {} }],
+        "boundaries": [{ "name": "b", "select": { "type": "near", "axis": "z", "value": 0.0 } }]
+      }
+    },
+    {
+      "name": "plane geometry using a box3d selector",
+      "reason": "box and box3d are a closed pair: a six-entry box on a plane section would make its z entries decoration",
+      "payload": {
+        "type": "regions2d",
+        "bounds": [-1.0, -1.0, 1.0, 1.0],
+        "regions": [{ "name": "a", "shape": { "type": "polygon2d", "points": [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] }, "material": {} }],
+        "boundaries": [{ "name": "b", "select": { "type": "box3d", "bounds": [0.0, 0.0, 0.0, 1.0, 1.0, 1.0] } }]
+      }
+    },
+    {
+      "name": "solid geometry using a plane box selector",
+      "reason": "a four-entry box on a solid would have to mean 'unbounded in z', which is an invention rather than a reading",
+      "payload": {
+        "type": "regions3d",
+        "bounds": [-1.0, -1.0, -1.0, 1.0, 1.0, 1.0],
+        "regions": [
+          { "name": "block",
+            "shape": { "type": "box3d", "min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.5] },
+            "material": { "sigma": 1.0 } }
+        ],
+        "boundaries": [
+          { "name": "b", "select": { "type": "box", "bounds": [0.0, 0.0, 1.0, 1.0] } }
+        ]
+      }
+    },
+    {
+      "name": "solid geometry using a points selector",
+      "reason": "point ids name vertices of a polygon2d outline, and a parametric solid has none",
+      "payload": {
+        "type": "regions3d",
+        "bounds": [-1.0, -1.0, -1.0, 1.0, 1.0, 1.0],
+        "regions": [
+          { "name": "block",
+            "shape": { "type": "box3d", "min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.5] },
+            "material": { "sigma": 1.0 } }
+        ],
+        "boundaries": [
+          { "name": "b", "select": { "type": "points", "ids": ["p1", "p2"] } }
+        ]
+      }
+    },
+    {
+      "name": "void region carrying material",
+      "reason": "properties on an absence describe nothing; a payload with both was authored meaning one of the two",
+      "payload": {
+        "type": "regions3d",
+        "bounds": [-1.0, -1.0, -1.0, 1.0, 1.0, 1.0],
+        "regions": [
+          { "name": "block",
+            "shape": { "type": "box3d", "min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.5] },
+            "material": { "sigma": 1.0 } },
+          { "name": "cut", "void": true, "material": { "sigma": 1.0 },
+            "shape": { "type": "box3d", "min": [0.0, 0.0, 0.0], "max": [0.2, 0.2, 0.2] } }
+        ]
+      }
+    },
+    {
+      "name": "regions3d with nothing but voids",
+      "reason": "a solid needs at least one filled region for the cuts to be taken out of",
+      "payload": {
+        "type": "regions3d",
+        "bounds": [-1.0, -1.0, -1.0, 1.0, 1.0, 1.0],
+        "regions": [
+          { "name": "cut", "void": true,
+            "shape": { "type": "box3d", "min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.5] } }
+        ]
+      }
+    },
+    {
+      "name": "helical slot wider than its turn spacing",
+      "reason": "the cut severs the body into disconnected pieces; land_width is computable from the payload, so this is a geometry error rather than a singular matrix discovered mid-solve",
+      "payload": {
+        "type": "regions3d",
+        "bounds": [-1.0, -1.0, -1.0, 1.0, 1.0, 1.0],
+        "regions": [
+          { "name": "block",
+            "shape": { "type": "box3d", "min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.5] },
+            "material": { "sigma": 1.0 } },
+          { "name": "cut", "void": true,
+            "shape": { "type": "helix3d", "base": [0.0, 0.0, -0.5], "axis": [0.0, 0.0, 1.0],
+                       "inner_radius": 0.1, "outer_radius": 0.3,
+                       "width": 0.6, "pitch": 0.2, "turns": 4.0 } }
+        ]
+      }
+    },
+    {
+      "name": "cylinder whose bore reaches its outer surface",
+      "reason": "a tube whose bore reaches its outer surface has no wall",
+      "payload": {
+        "type": "regions3d",
+        "bounds": [-1.0, -1.0, -1.0, 1.0, 1.0, 1.0],
+        "regions": [
+          { "name": "tube", "material": { "sigma": 1.0 },
+            "shape": { "type": "cylinder3d", "base": [0.0, 0.0, -0.4], "axis": [0.0, 0.0, 1.0],
+                       "height": 0.8, "radius": 0.3, "inner_radius": 0.3 } }
+        ]
+      }
+    },
+    {
+      "name": "solid region larger than the domain box",
+      "reason": "a region's bounding box must lie strictly inside the domain bounds",
+      "payload": {
+        "type": "regions3d",
+        "bounds": [-1.0, -1.0, -1.0, 1.0, 1.0, 1.0],
+        "regions": [
+          { "name": "block", "material": { "sigma": 1.0 },
+            "shape": { "type": "box3d", "min": [-2.0, -2.0, -2.0], "max": [2.0, 2.0, 2.0] } }
+        ]
+      }
+    },
+    {
+      "name": "regions3d with inverted bounds",
+      "reason": "bounds are [xmin, ymin, zmin, xmax, ymax, zmax]; minima before maxima",
+      "payload": {
+        "type": "regions3d",
+        "bounds": [1.0, -1.0, -1.0, -1.0, 1.0, 1.0],
+        "regions": [
+          { "name": "block",
+            "shape": { "type": "box3d", "min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.5] },
+            "material": { "sigma": 1.0 } }
         ]
       }
     }

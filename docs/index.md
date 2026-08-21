@@ -42,10 +42,10 @@ install, no desktop tooling — a browser talking to a FEniCSx server.
 | Piece | State |
 |---|---|
 | Simulation server: jobs, progress streaming, cancellation, budgets, persistence, auth | working |
-| FEniCSx adapters for seven physics: potential flow, magnetostatics, steady and transient heat, elasticity, axisymmetric electrostatics, natural frequencies | validated against dolfinx 0.11 |
+| FEniCSx adapters for nine physics: potential flow, magnetostatics, steady, transient and nonlinear heat, elasticity, axisymmetric electrostatics, natural frequencies, 3-D DC conduction | validated against dolfinx 0.11 |
 | Pure-NumPy mock solvers mirroring every one of them | working — the whole loop runs without FEniCSx |
-| Wire protocol 1.16 with a shared conformance corpus | implemented, checked from both sides |
-| Four browser packages: SDK, geometry editor, field viewer, curve plot | working |
+| Wire protocol 1.17 with a shared conformance corpus | implemented, checked from both sides |
+| Four browser packages: SDK, geometry editor, field viewer, curve plot | working — a solid is viewed by slicing it, so 3-D needed no new widget |
 | Distributed execution: arq workers behind Redis | working |
 | The same core from a local process: JSON-RPC over stdio, MCP, a CLI and a Python API | working |
 

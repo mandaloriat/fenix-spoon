@@ -1201,6 +1201,8 @@ class FenixSpoonCore:
                 count=query.count,
                 minimum=query.minimum,
                 inside=inside,
+                axis=query.axis,
+                value=query.value,
             )
         except fields.FieldError as exc:
             raise errors.FieldQueryFailed(str(exc)) from exc
@@ -1229,7 +1231,7 @@ class FenixSpoonCore:
             )
         geometry = self.workspace.get(reference, principal.id)
         field = fields.load(job.result.data, job.result.kind, query.field)
-        return results.region_selection(geometry.body, query.region, field.xy)
+        return results.region_selection(geometry.body, query.region, field.coords)
 
     def artifact(self, job_id: str, name: str, principal: Principal) -> ArtifactHandle:
         """Resolve one artifact to a path on disk.

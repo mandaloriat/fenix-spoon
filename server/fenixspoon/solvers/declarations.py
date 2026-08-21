@@ -1095,3 +1095,129 @@ NONLINEAR_HEAT_ASSUMPTIONS = [
     ),
     TWO_DIMENSIONAL,
 ]
+
+# --------------------------------------------------------------- DC conduction (3-D, #25)
+
+#: The counterpart of :data:`TWO_DIMENSIONAL`, and the first assumption in this file that says
+#: the third dimension **is** modelled.
+#:
+#: It is still an assumption rather than an absence of one, because a solid carries a different
+#: claim in its place: the body is the one the payload describes, so a resistance comes back in
+#: ohms rather than ohm-metres — and any feature the geometry did not put there (a terminal
+#: crimp, a solder fillet, the lead-out) is absent from the answer rather than approximated in
+#: it. Declared for the reason #70 gives: a caller trusting a number needs to know what the
+#: model left out, and "nothing, it is 3-D" is exactly the kind of plausible answer this
+#: repository refuses.
+THREE_DIMENSIONAL = Assumption(
+    name="three_dimensional",
+    statement=(
+        "The solid body as the geometry describes it. Reported quantities are for the whole "
+        "body rather than per unit depth, so a resistance is in ohms. Nothing outside the "
+        "described solid is modelled — terminal hardware, contact resistance and the "
+        "surrounding medium are absent from the answer rather than idealised in it."
+    ),
+    excludes=["contact_resistance", "terminal_hardware", "surrounding_medium"],
+)
+
+#: What a DC conduction solve reports.
+#:
+#: **None of the first three is a boundary integral, and none declares `boundary`.** The
+#: tempting declaration was `boundary="terminal"`, and it would have been a lie about method:
+#: both adapters get the dissipation from the Dirichlet energy over the *volume* and read the
+#: current back as `P / dV`, rather than integrating `J . n` over a terminal face.
+#:
+#: That is the better of the two methods rather than a shortcut — the energy is the discrete
+#: problem's own quadratic form, so `R = dV^2 / P` is exactly consistent with the field it came
+#: from, where a boundary flux would disagree with it by the discretisation error and leave no
+#: way to say which was the answer. But a declaration says what a capability *does*, and
+#: `MetricSpec.boundary` exists to name where a quantity was integrated. Declaring one here
+#: would send a reader looking for a face the computation never touches.
+CONDUCTION_METRICS = [
+    MetricSpec(
+        name="resistance",
+        unit="ohm",
+        description=(
+            "End-to-end DC resistance between the two held terminals, as dV^2 / P with P the "
+            "ohmic dissipation over the whole conductor. The number a spiral-cut sleeve is "
+            "designed to hit. Absent when more than two potentials are held, since then it is "
+            "the resistance of nothing."
+        ),
+    ),
+    MetricSpec(
+        name="current",
+        unit="A",
+        description=(
+            "Total current at the applied potential difference, as P / dV. Absent under the "
+            "same condition as `resistance`."
+        ),
+    ),
+    MetricSpec(
+        name="voltage_drop",
+        unit="V",
+        description="Potential difference between the two held terminals.",
+    ),
+    MetricSpec(
+        name="current_density_max",
+        unit="A/m^2",
+        description=(
+            "Peak current density. On a helically cut tube this sits at the inner corner of "
+            "the slot, which is where such a part fails."
+        ),
+        field="current_density",
+        reduction="max",
+    ),
+    MetricSpec(
+        name="power",
+        unit="W",
+        description=(
+            "Ohmic dissipation, the integral of sigma |grad V|^2 over the conductor — what the "
+            "part has to shed at this operating point. Reported whatever the terminals are, "
+            "because it is a property of the field rather than of a pair of them."
+        ),
+    ),
+]
+
+#: What a steady conduction solve leaves out, and cannot be refined into telling you.
+CONDUCTION_ASSUMPTIONS = [
+    Assumption(
+        name="steady_dc",
+        statement=(
+            "A steady direct current: the operator is div(sigma grad V) = 0 with no time "
+            "derivative and no displacement current. An AC resistance differs — current "
+            "crowds toward the surface as frequency rises — and this model cannot report "
+            "that difference at any mesh density, because the physics is not in the equation."
+        ),
+        excludes=["skin_effect", "proximity_effect", "ac_resistance", "inductance"],
+    ),
+    Assumption(
+        name="isothermal",
+        statement=(
+            "Conductivity is the constant each region declares. Real conductors heat up and "
+            "their resistance rises with temperature, so this is the resistance at the "
+            "temperature the `sigma` values were taken at, not at the operating point."
+        ),
+        excludes=["temperature_coefficient", "self_heating", "thermal_runaway"],
+    ),
+    Assumption(
+        name="perfect_terminals",
+        statement=(
+            "The terminal boundaries are equipotential and perfectly attached. Contact "
+            "resistance between the part and whatever it is joined to is not modelled and "
+            "adds to any measurement."
+        ),
+        excludes=["contact_resistance", "terminal_hardware"],
+    ),
+    THREE_DIMENSIONAL,
+]
+
+#: How a load case says where the potential is held. Two Dirichlet keys and nothing else: a
+#: conduction problem needs a potential difference and a return path, and a floating body is a
+#: singular matrix rather than an answer.
+CONDUCTION_CONDITIONS = [
+    ConditionSpec(
+        name="voltage",
+        unit="V",
+        description="Hold this boundary at a fixed potential.",
+        kind="dirichlet",
+    ),
+]

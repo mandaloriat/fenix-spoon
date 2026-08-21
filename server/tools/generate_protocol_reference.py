@@ -174,15 +174,21 @@ def build() -> str:
         AllOfSelector,
         Axisymmetric2D,
         BoundarySpec,
+        Box3D,
+        Box3DSelector,
         BoxSelector,
+        Cylinder3D,
         Domain2D,
         Geometry,
+        Helix3D,
         NearSelector,
         PartSelector,
         PointsSelector,
         Polygon2D,
         Region2D,
+        Region3D,
         Regions2D,
+        Regions3D,
     )
     from fenixspoon.jobs import JobStatus
     from fenixspoon.protocol import (
@@ -190,6 +196,7 @@ def build() -> str:
         FrameRef,
         Grid2DData,
         Mesh2DData,
+        Mesh3DData,
         ModeRef,
         ProgressEvent,
         ResultEnvelope,
@@ -221,6 +228,15 @@ def build() -> str:
                 # filled-region model read against different physics — a reader who has just
                 # met regions needs only the paragraph that says what changes.
                 Axisymmetric2D,
+                # Protocol 1.17, #25. The solid, after the three plane kinds and in the same
+                # order they were read: the primitives a region can be, then the region, then
+                # the map of them. A reader who has met `Regions2D` needs only what changes —
+                # three coordinates, parametric shapes instead of an outline, and `void`.
+                Box3D,
+                Cylinder3D,
+                Helix3D,
+                Region3D,
+                Regions3D,
                 # Protocol 1.8, #85. After the shapes, because a boundary is named *on* one:
                 # the spec first, then the five ways it can pick a piece out.
                 BoundarySpec,
@@ -228,6 +244,10 @@ def build() -> str:
                 PointsSelector,
                 NearSelector,
                 BoxSelector,
+                # Protocol 1.17, #25. Beside the plane `box` rather than in a section of its
+                # own, because the pair is the point: each is refused on the geometry of the
+                # other's dimension, and reading one without the other hides that.
+                Box3DSelector,
                 AllOfSelector,
                 # Protocol 1.9, #85. Last in this section because it is the other half of a
                 # boundary: everything above says *where*, and this says what happens there.
@@ -244,6 +264,10 @@ def build() -> str:
                 ResultEnvelope,
                 Grid2DData,
                 Mesh2DData,
+                # Protocol 1.17, #25. Directly after `Mesh2DData` because it is that shape with
+                # a coordinate added everywhere it appears, and the comparison is the fastest
+                # way to read it. There is deliberately no `grid3d` to sit beside `Grid2DData`.
+                Mesh3DData,
                 # Protocol 1.4, #69. Listed after the two field kinds because it is the third
                 # member of the same discriminated union, and before `ArtifactRef` because that
                 # is a reference to a file rather than a payload shape.

@@ -63,6 +63,16 @@
  * back with a flag or fails the job — and it is enforced server-side, so a client reads the
  * declaration rather than implementing it.
  *
+ * 1.17 added the first three-dimensional shapes: the `regions3d` geometry kind and the
+ * `mesh3d` result kind, both typed here because the geometry union and the result envelope are
+ * shapes this file already carries. Three things a browser client should know. `NearSelector`
+ * accepts `z` and there is a `Box3DSelector`, each refused on the geometry of the wrong
+ * dimension. `isFieldResult` now admits a solid, so the question "can `<fs-viewer>` draw
+ * this?" moved to `isDrawableField` — widened silently, a page would have handed the canvas a
+ * tetrahedral mesh and drawn nothing. And a solid is *seen* by cutting it: the `slice` field
+ * query returns a plane through a `mesh3d` as a `grid2d`, which the widget has drawn since
+ * 1.0, so 3-D costs no rendering code. Why the renderer is not protocol is ADR 0006.
+ *
  * 1.15 gave `environment.inspect` a `plugins` list: the third-party adapter sources a server
  * loaded, and why any of them did not. Tracked here but **not typed**, like 1.2's and 1.6's
  * discovery payloads — the environment payload is not a shape this file carries, and adding
@@ -70,7 +80,7 @@
  * that adapters can finally come from outside that repository at all, so breadth stops
  * arriving as protocol; see ADR 0005.
  */
-export const PROTOCOL_VERSION = '1.16';
+export const PROTOCOL_VERSION = '1.17';
 
 /** What `GET /api/v1/version` returns. The one endpoint that never requires a key. */
 export interface ProtocolVersion {
@@ -148,6 +158,17 @@ export function checkProtocolCompatibility(
 /** `[xmin, ymin, xmax, ymax]` */
 export type Bounds2D = [number, number, number, number];
 
+/**
+ * `[xmin, ymin, zmin, xmax, ymax, zmax]` — minima before maxima.
+ *
+ * The plane order continued rather than the interleaved `[xmin, xmax, ...]` a mesher might
+ * use: one convention across the kinds is worth more than agreeing with any external tool.
+ */
+export type Bounds3D = [number, number, number, number, number, number];
+
+/** A point in space, as `[x, y, z]`. */
+export type Point3D = [number, number, number];
+
 export interface Polygon2D {
   type: 'polygon2d';
   /** At least 3 vertices, implicitly closed, and non-self-intersecting. */
@@ -176,18 +197,39 @@ export interface PointsSelector {
   ids: string[];
 }
 
-/** Everything within `tol` of a coordinate value — the selector that follows the space. */
+/**
+ * Everything within `tol` of a coordinate value — the selector that follows the space.
+ *
+ * `z` is only meaningful on a solid geometry and the server **refuses** it on the plane kinds
+ * (protocol 1.17): a selector naming a coordinate the geometry does not have would resolve to
+ * a predicate false everywhere, which is a condition applied to nothing.
+ *
+ * The name is the coordinate *slot*, not a physical axis — on an `axisymmetric2d` section `x`
+ * is the radius.
+ */
 export interface NearSelector {
   type: 'near';
-  axis: 'x' | 'y';
+  axis: 'x' | 'y' | 'z';
   value: number;
   tol?: number;
 }
 
-/** Everything inside an axis-aligned rectangle. */
+/** Everything inside an axis-aligned rectangle. Plane geometries only. */
 export interface BoxSelector {
   type: 'box';
   bounds: Bounds2D;
+}
+
+/**
+ * Everything inside an axis-aligned box — the solid counterpart of `BoxSelector` (1.17).
+ *
+ * A separate member rather than letting `bounds` be four entries or six: two shapes in one
+ * field is what a typed client cannot describe, and the pair is what lets each geometry kind
+ * refuse the other's box.
+ */
+export interface Box3DSelector {
+  type: 'box3d';
+  bounds: Bounds3D;
 }
 
 /** Intersection of the selectors it holds. Deliberately not an expression language. */
@@ -201,6 +243,7 @@ export type BoundarySelector =
   | PointsSelector
   | NearSelector
   | BoxSelector
+  | Box3DSelector
   | AllOfSelector;
 
 /**
@@ -267,8 +310,95 @@ export interface Axisymmetric2D {
   boundaries?: BoundarySpec[];
 }
 
-export type Geometry = Domain2D | Regions2D | Axisymmetric2D;
+/** An axis-aligned rectangular solid. */
+export interface Box3D {
+  type: 'box3d';
+  min: Point3D;
+  max: Point3D;
+}
+
+/**
+ * A circular cylinder, hollow when `inner_radius` is set.
+ *
+ * One member rather than a cylinder and a tube: the difference between them is a number that
+ * has to be validated either way (`0 <= inner_radius < radius`), not a different thing to say.
+ */
+export interface Cylinder3D {
+  type: 'cylinder3d';
+  base: Point3D;
+  /** Direction of the axis; normalised on use, so only its direction matters. */
+  axis?: Point3D;
+  height: number;
+  radius: number;
+  /** Zero — the default — is solid; anything larger makes a wall `radius - inner_radius` thick. */
+  inner_radius?: number;
+}
+
+/**
+ * A helical slot: a rectangular profile swept along a helix, almost always a `void` region.
+ *
+ * `width` is measured **perpendicular to the path** — the kerf of the cut, not its axial
+ * footprint. That is what makes the strip left between turns computable, and therefore what
+ * lets the server refuse a slot that severs the body.
+ */
+export interface Helix3D {
+  type: 'helix3d';
+  base: Point3D;
+  axis?: Point3D;
+  inner_radius: number;
+  outer_radius: number;
+  width: number;
+  /** Axial advance per full turn, in metres. */
+  pitch: number;
+  /** Number of turns; fractional turns are allowed. */
+  turns: number;
+}
+
+export type Shape3D = Box3D | Cylinder3D | Helix3D;
+
+/** A named solid. `material` must be empty when `void` is set. */
+export interface Region3D {
+  name: string;
+  shape: Shape3D;
+  material?: Record<string, number>;
+  /**
+   * Cut this solid away instead of filling it. Painter's order still governs, so where the
+   * cut sits in the list is what says which fills it takes material out of.
+   */
+  void?: boolean;
+}
+
+/**
+ * A box filled with solid material regions (protocol 1.17).
+ *
+ * The third reading of the filled region map `Regions2D` and `Axisymmetric2D` already are, and
+ * the first geometry whose points have three coordinates. **What the kind buys is a refusal:**
+ * every plane kind carries an unwritten "per unit depth", so a conduction solve over one
+ * returns a *sheet* resistance and a caller who meant a real body is neither able to say so
+ * nor told. A plane solver receiving this kind returns `422` instead.
+ */
+export interface Regions3D {
+  type: 'regions3d';
+  /** `[xmin, ymin, zmin, xmax, ymax, zmax]` — minima before maxima, as in the plane kinds. */
+  bounds: Bounds3D;
+  regions: Region3D[];
+  background?: Record<string, number>;
+  /** `part`, `near` (including on `z`) and `box3d` resolve here; `points` and `box` do not. */
+  boundaries?: BoundarySpec[];
+}
+
+export type Geometry = Domain2D | Regions2D | Axisymmetric2D | Regions3D;
 export type GeometryKind = Geometry['type'];
+
+/** Whether a geometry describes a solid rather than a plane section. */
+export function isSolidGeometry(geometry: Geometry): geometry is Regions3D {
+  return geometry.type === 'regions3d';
+}
+
+/** How many coordinates this geometry's points have: 2 for every plane kind, 3 for a solid. */
+export function geometryDimension(geometry: Geometry): 2 | 3 {
+  return geometry.type === 'regions3d' ? 3 : 2;
+}
 
 /**
  * What the two coordinates of a geometry *are*, for a page that draws or labels one.
@@ -457,6 +587,30 @@ export interface Mesh2DData {
 }
 
 /**
+ * An unstructured tetrahedral mesh with nodal fields (protocol 1.17).
+ *
+ * `Mesh2DData` with a coordinate added everywhere it appears — three-component points,
+ * four-node cells, three-component vectors — so a consumer that already walks a `mesh2d`
+ * walks this the same way.
+ *
+ * **This is the first result whose inline size is a design problem.** A modest mesh is
+ * megabytes where a `grid2d` was kilobytes. The answers are the compact levels, the bounded
+ * field queries, and `slice` — which returns a plane through this as a `Grid2DData`, so
+ * `<fs-viewer>` can draw a solid without a WebGL backend.
+ *
+ * There is deliberately no `grid3d`: a raster's sample count goes as the cube and a tet mesh
+ * already carries what a consumer would ask one for.
+ */
+export interface Mesh3DData {
+  bounds: Bounds3D;
+  points: Point3D[];
+  tets: [number, number, number, number][];
+  point_fields: Record<string, number[]>;
+  /** Name to one `[x, y, z]` triple per node, in `points` order. */
+  point_vector_fields?: Record<string, Point3D[]>;
+}
+
+/**
  * The abscissa of a curve: what is on the x axis, in what unit, at which samples.
  *
  * Units travel on the wire for curves and not for fields, which looks inconsistent and is not:
@@ -620,6 +774,23 @@ export interface Mesh2DResult {
   modes?: ModeRef[];
 }
 
+/** A field over a solid, on a tetrahedral mesh (protocol 1.17). */
+export interface Mesh3DResult {
+  job_id: string;
+  kind: 'mesh3d';
+  data: Mesh3DData;
+  stats: JobStats;
+  metrics?: JobMetrics;
+  diagnostics?: JobDiagnostics;
+  provenance?: JobProvenance;
+  series?: Series1DData[];
+  artifacts: ArtifactRef[];
+  /** Stored instants, in time order — derived from the artifacts carrying a `t`. */
+  frames?: FrameRef[];
+  /** Stored mode shapes, in mode order — derived from the artifacts carrying a `mode`. */
+  modes?: ModeRef[];
+}
+
 /**
  * A result whose answer *is* curves: a parameter sweep, a convergence history, a modal list.
  *
@@ -644,11 +815,19 @@ export interface Series1DResult {
   modes?: ModeRef[];
 }
 
-export type JobResult = Grid2DResult | Mesh2DResult | Series1DResult;
+export type JobResult = Grid2DResult | Mesh2DResult | Mesh3DResult | Series1DResult;
 export type ResultKind = JobResult['kind'];
 
-/** A result that is a field over a 2-D domain, as opposed to a curve. */
-export type FieldResult = Grid2DResult | Mesh2DResult;
+/**
+ * A result that is a field over a domain, as opposed to a curve.
+ *
+ * Note this is **not** the same question as "can `<fs-viewer>` draw it" — since 1.17 a field
+ * result may be a solid, which the widget does not render. `isDrawableField` is that question.
+ */
+export type FieldResult = Grid2DResult | Mesh2DResult | Mesh3DResult;
+
+/** A field the canvas viewer renders directly: the two plane kinds. */
+export type PlaneFieldResult = Grid2DResult | Mesh2DResult;
 
 export function isGrid2D(result: JobResult): result is Grid2DResult {
   return result.kind === 'grid2d';
@@ -658,12 +837,28 @@ export function isMesh2D(result: JobResult): result is Mesh2DResult {
   return result.kind === 'mesh2d';
 }
 
+export function isMesh3D(result: JobResult): result is Mesh3DResult {
+  return result.kind === 'mesh3d';
+}
+
 export function isSeries1D(result: JobResult): result is Series1DResult {
   return result.kind === 'series1d';
 }
 
-/** Whether this result carries a 2-D field, i.e. whether `<fs-viewer>` can draw it. */
+/** Whether this result carries a field over a domain rather than a curve. */
 export function isFieldResult(result: JobResult): result is FieldResult {
+  return result.kind === 'grid2d' || result.kind === 'mesh2d' || result.kind === 'mesh3d';
+}
+
+/**
+ * Whether `<fs-viewer>` can draw this result as it stands.
+ *
+ * Split from `isFieldResult` in 1.17 rather than quietly widened: a `mesh3d` *is* a field, and
+ * a page that fed one to the canvas viewer on the strength of the old check would render
+ * nothing and say nothing. Cut a plane out of a solid with the `slice` field query and the
+ * `grid2d` that comes back is drawable.
+ */
+export function isDrawableField(result: JobResult): result is PlaneFieldResult {
   return result.kind === 'grid2d' || result.kind === 'mesh2d';
 }
 
@@ -674,14 +869,14 @@ export function isFieldResult(result: JobResult): result is FieldResult {
  */
 export function fieldValues(result: JobResult, name: string): number[] | undefined {
   if (isGrid2D(result)) return result.data.fields[name];
-  if (isMesh2D(result)) return result.data.point_fields[name];
+  if (isMesh2D(result) || isMesh3D(result)) return result.data.point_fields[name];
   return undefined;
 }
 
 /** Names of the scalar fields carried by a result; empty for a `series1d`. */
 export function fieldNames(result: JobResult): string[] {
   if (isGrid2D(result)) return Object.keys(result.data.fields);
-  if (isMesh2D(result)) return Object.keys(result.data.point_fields);
+  if (isMesh2D(result) || isMesh3D(result)) return Object.keys(result.data.point_fields);
   return [];
 }
 

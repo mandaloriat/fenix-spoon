@@ -56,7 +56,7 @@ class SolverResult(BaseModel):
     """Result envelope. ``kind`` selects the schema of ``data`` (see docs/04-wire-protocol.md)."""
 
     kind: str = Field(
-        description='Result schema selector: `"grid2d"`, `"mesh2d"` or `"series1d"`.'
+        description='Result schema selector: `"grid2d"`, `"mesh2d"`, `"mesh3d"` or `"series1d"`.'
     )
     data: dict[str, Any] = Field(description="The field data, shaped according to `kind`.")
     stats: dict[str, float] = {}

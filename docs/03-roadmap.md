@@ -63,9 +63,13 @@ Goal: `npm install` two widgets and build the demo page in ten lines.
       *Constraint solving (symmetry, tangency) deferred — it wants its own design pass.*
 - [x] `@fenix-spoon/viewer` — field viewer custom element: `grid2d` and `mesh2d`, colormaps,
       colorbar, iso-contours, hover probe (#9).
-      *Built on canvas rather than vtk.js: every result kind is 2D today, and a multi-megabyte
-      WebGL toolkit would blow the embed footprint. The rendering surface is isolated so a WebGL
-      backend can land with the first 3D result kind (#25). Vector glyphs await a vector field.*
+      *Built on canvas rather than vtk.js: a multi-megabyte WebGL toolkit would blow the embed
+      footprint, and the rendering surface is isolated so a backend can land beside it. The
+      first 3D result kind has now arrived (protocol 1.17) and did **not** force the issue: a
+      `slice` query returns a plane through a `mesh3d` as a `grid2d`, which this widget already
+      draws, so the WebGL backend is a product decision rather than a blocked dependency. What
+      it did force is a narrowing — the element takes `PlaneFieldResult`, and handing it a solid
+      warns and points at `slice` instead of rendering nothing.*
 - [x] Rebuild `examples/airfoil-2d` on the widgets; keep the zero-dependency version as
       reference (#10) — the server now serves built packages at `/packages/`, and the page
       loads them through an import map. *Rebuilding it caught a browser-only SDK bug: an
@@ -746,7 +750,23 @@ vocabulary introduced in M2.5, M2.5 provides the abstraction and M5 provides the
 - [ ] Offline/degraded mode: scikit-fem under Pyodide behind the same JS SDK interface (#23)
 - [ ] Sandboxed arbitrary-UFL mode (explicitly opt-in; see security posture in architecture
       doc) (#24)
-- [ ] 3D geometry input (STEP upload, OpenCascade.js editor widget) (#25)
+- [ ] 3D geometry input (#25) — *first half landed as protocol 1.17: the `regions3d` geometry
+      kind, the `mesh3d` result kind, and a cross-validated conduction pair on a helically cut
+      sleeve.* The item was written as "STEP upload and an OpenCascade.js editor" and that is
+      **not** what shipped, deliberately. An imported CAD face has no stable name, so
+      `boundaries` (1.8) and `load_case` (1.9) would have had nothing to bind to that survives a
+      re-import — and [ADR 0005](adr/0005-thin-about-physics-thick-about-claims.md) had left
+      `step3d` explicitly unasked. Parametric primitives are addressable because the protocol
+      constructed them, which is why they came first;
+      [ADR 0006](adr/0006-three-dimensions.md) decision 7 is the record of that.
+
+      What remains under this item is genuinely three things, and only the first is 3-D:
+      `step3d` and the question it has to answer, the browser editor, and the WebGL viewer
+      backend. **The viewer half is no longer blocking**: a `slice` query cuts a plane out of a
+      `mesh3d` and returns a `grid2d`, so a solid is already visible in `<fs-viewer>` with no
+      new rendering code. The WebGL backend M2 reserved "for the first 3D result kind" can now
+      be decided on its merits with a working pipeline behind it, rather than being the thing
+      the wire is waiting on.
 
 ## Non-goals
 

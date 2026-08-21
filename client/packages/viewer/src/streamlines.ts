@@ -23,7 +23,7 @@
  * instead of stalling there and burning the step budget.
  */
 
-import type { Bounds2D, FieldResult } from '@fenix-spoon/client';
+import type { Bounds2D, PlaneFieldResult } from '@fenix-spoon/client';
 
 import {
   type Point,
@@ -97,7 +97,7 @@ export interface StreamlineAvailability {
  * that draws *something* from a scalar field would be worse than either.
  */
 export function streamlineAvailability(
-  result: FieldResult | null,
+  result: PlaneFieldResult | null,
   field?: string | null,
 ): StreamlineAvailability {
   if (!result) return { available: false, fields: [], reason: 'No result is loaded.' };
@@ -132,7 +132,7 @@ export function streamlineAvailability(
  * against, so the step is fine relative to what the solver resolved rather than to how big
  * the domain happens to be.
  */
-function sampleSpacing(result: FieldResult): number {
+function sampleSpacing(result: PlaneFieldResult): number {
   const [xmin, ymin, xmax, ymax] = resultBounds(result);
   const width = Math.max(xmax - xmin, Number.EPSILON);
   const height = Math.max(ymax - ymin, Number.EPSILON);
@@ -173,7 +173,7 @@ export function seedLattice(window: Bounds2D, density: number): Point[] {
  * of this result. Ask {@link streamlineAvailability} first if you want to say why.
  */
 export function integralCurves(
-  result: FieldResult,
+  result: PlaneFieldResult,
   field: string,
   options: StreamlineOptions = {},
 ): IntegralCurve[] {
