@@ -1,19 +1,27 @@
 # Fenix Spoon
 
-**A Swiss-army toolkit for building web-based engineering applications powered by
-[FEniCSx](https://fenicsproject.org/).**
+**Build an interactive simulation from a Python solver.** Give the solver a name and a
+parameter schema. Use the same model from a web page, a Python script, the CLI or an MCP host.
+Fenix Spoon provides the job queue, progress stream, results and embeddable browser tools.
 
-Everything needed to put a finite-element solver behind a web page: a ready-to-deploy
-simulation server, a JSON contract for submitting jobs and streaming results, and
-embeddable browser widgets for geometry input and field visualization.
+[Try Spoon Physics](https://lab.andolfatto.eu/){ .md-button .md-button--primary }
+[Build your first page](start-embed-widgets.md){ .md-button }
 
-The canonical use case: an engineer opens a page, drags the control points of a 2D airfoil
-or a solenoid cross-section, presses *Run*, and watches the result appear live. No local
-install, no desktop tooling — a browser talking to a FEniCSx server.
+## See what the toolkit can do
+
+[Spoon Physics](https://github.com/mandaloriat/spoon-physics) is a teaching application built
+with this toolkit. Each live experiment adds its own solver, controls and verification.
+
+| Try it in a browser | What to look for |
+|---|---|
+| [Wind tunnel](https://lab.andolfatto.eu/experiments/airfoil/) | Reshape the wing, compute lift and explore velocity streamlines. |
+| [Truss bridge](https://lab.andolfatto.eu/experiments/truss/) | Move a joint and check which member reaches its limit. |
+| [Heat sink](https://lab.andolfatto.eu/experiments/heatsink/) | Compare a cross-section with a cut through the solid. |
+| [Gap sensor](https://lab.andolfatto.eu/experiments/sensor/) | Compare a calibration curve against measured data. |
 
 ## Start where you are
 
-<div class="grid cards" markdown>
+<div class="grid cards" markdown="1">
 
 - **[Embed the widgets](start-embed-widgets.md)**
 
@@ -37,7 +45,7 @@ install, no desktop tooling — a browser talking to a FEniCSx server.
 
 </div>
 
-## What is actually built
+## Available components
 
 | Piece | State |
 |---|---|

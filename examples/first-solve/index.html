@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>First solve · Fenix Spoon</title>
+<style>
+  body { margin: 2rem auto; padding: 0 1rem; max-width: 46rem; font: 1rem/1.5 system-ui;
+         color: #e7ebf0; background: #0b0e12; }
+  a { color: #49dbd6; }
+  fs-geometry-2d, fs-viewer { display: block; width: 100%; aspect-ratio: 3/2;
+                             background: #1e1e22; margin: 1rem 0; }
+  button { font: inherit; background: #49dbd6; padding: .5rem 1rem; border: 0; cursor: pointer; }
+  button:disabled { opacity: .6; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "@fenix-spoon/client": "/packages/client/index.js",
+    "@fenix-spoon/geometry-2d": "/packages/geometry-2d/index.js",
+    "@fenix-spoon/viewer": "/packages/viewer/index.js"
+  }
+}
+</script>
+<a href="/demo/">← All examples</a>
+<h1>Flow around a profile</h1>
+<p>Drag a point or focus it and use the arrow keys. Run the NumPy preview to see the speed field.</p>
+<fs-geometry-2d bounds="-1,-1,2,1" mode="spline"></fs-geometry-2d>
+<button id="run" disabled>Run preview</button>
+<output id="status">Waiting for the widgets. Build the client packages if this persists.</output>
+<section id="answer" hidden>
+  <h2>Speed at the last run</h2>
+  <fs-viewer field="speed" interactive toolbar="pan,probe,fit-domain"></fs-viewer>
+</section>
+<script type="module">
+import { FenixSpoonClient } from '@fenix-spoon/client';
+import '@fenix-spoon/geometry-2d';
+import '@fenix-spoon/viewer';
+
+const client = new FenixSpoonClient();
+const editor = document.querySelector('fs-geometry-2d');
+const viewer = document.querySelector('fs-viewer');
+const run = document.querySelector('#run');
+const status = document.querySelector('#status');
+const answer = document.querySelector('#answer');
+run.disabled = false;
+status.textContent = 'Ready';
+
+run.addEventListener('click', async () => {
+  run.disabled = true;
+  answer.hidden = true;
+  status.textContent = 'Submitting…';
+  const geometry = editor.value;
+  try {
+    const job = await client.submit({
+      solver: 'mock.laplace2d',
+      geometry,
+      params: { alpha: 4, resolution: 128, write_vtk: false },
+    });
+    const result = await job.wait(event => {
+      if (event.type === 'progress') status.textContent = 'Iteration ' + event.iteration;
+    });
+    answer.hidden = false;
+    viewer.geometry = geometry;
+    viewer.result = result;
+    status.textContent = 'Done. Pan or probe the result below.';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    run.disabled = false;
+  }
+});
+</script>
+</html>

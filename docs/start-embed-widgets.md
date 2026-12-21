@@ -1,61 +1,51 @@
 # Embed the widgets
 
-Three packages, no framework. The editor and the viewer are custom elements, so they work
-in React, Vue, Svelte or a plain `<script>` tag identically.
+Build a page that sends an edited shape to a solver, shows progress, then lets the reader
+probe the result. The SDK handles the HTTP and WebSocket requests. The editor and viewer
+are custom elements, so a plain HTML file is enough.
 
-| Package | What it is |
-|---|---|
-| `@fenix-spoon/client` | Typed SDK for the protocol: submit, stream progress, fetch results |
-| `@fenix-spoon/geometry-2d` | `<fs-geometry-2d>` — draggable profile editor, emits protocol JSON |
-| `@fenix-spoon/viewer` | `<fs-viewer>` — canvas renderer for `grid2d` and `mesh2d` |
+[Try the full wind tunnel in Spoon Physics](https://lab.andolfatto.eu/experiments/airfoil/){ .md-button }
 
-## The whole loop
+## Run your first example
 
-```js
-import { FenixSpoonClient } from '@fenix-spoon/client';
-import '@fenix-spoon/geometry-2d';
-import '@fenix-spoon/viewer';
-
-const client = new FenixSpoonClient('http://localhost:8000');
-const editor = document.querySelector('fs-geometry-2d');
-const viewer = document.querySelector('fs-viewer');
-
-document.querySelector('#run').addEventListener('click', async () => {
-  const job = await client.submit({
-    solver: 'mock.laplace2d',
-    geometry: { type: 'domain2d', bounds: [-1, -1, 2, 1], obstacle: editor.polygon },
-    params: { resolution: 128 },
-  });
-
-  viewer.result = await job.wait((event) => {
-    if (event.type === 'progress') console.log(event.iteration, event.residual);
-  });
-});
-```
-
-`job.wait()` holds the WebSocket, reports progress through the callback and resolves with
-the result. `examples/airfoil-2d/index.html` is this, complete and running.
-
-## Getting the packages
-
-They are not on npm yet. Build them from the repository:
+From a repository checkout, with Python 3.11+ and Node.js installed, run these commands
+from the repository root in an activated virtual environment.
 
 ```bash
-npm --prefix client install && npm --prefix client run build
+python -m pip install -e ./server
+npm --prefix client ci
+npm --prefix client run build
+python -m uvicorn fenixspoon.main:app
 ```
 
-The server then serves them at `/packages/`, which is how the demos load them — through
-an import map, no bundler:
+Open [the example on your server](http://127.0.0.1:8000/demo/first-solve/).
+Press **Run preview** and probe the speed field. Move a point and run again.
+The example uses the NumPy adapter and works without FEniCSx.
+
+## The complete page
+
+Edit [examples/first-solve/index.html](https://github.com/mandaloriat/fenix-spoon/blob/main/examples/first-solve/index.html)
+or copy the code to another HTML file under `examples/`. Open that file under `/demo/` on
+the running server. The import map needs the built modules served at `/packages/`.
 
 ```html
-<script type="importmap">
-  { "imports": {
-      "@fenix-spoon/client": "/packages/client/index.js",
-      "@fenix-spoon/geometry-2d": "/packages/geometry-2d/index.js",
-      "@fenix-spoon/viewer": "/packages/viewer/index.js"
-  } }
-</script>
+--8<-- "index.html"
 ```
+
+The submit handler takes a snapshot of `editor.value`. Even if someone drags another point
+while the job runs, the viewer receives the outline that produced the field.
+`job.wait()` listens for events and fetches the result on completion.
+
+## Choose components
+
+| Package | Use |
+|---|---|
+| `@fenix-spoon/client` | Submit a job, stream progress, fetch results |
+| `@fenix-spoon/geometry-2d` | Edit a profile and read a complete `domain2d` from `editor.value` |
+| `@fenix-spoon/viewer` | Explore grid and mesh fields, including slices of 3D results |
+| `@fenix-spoon/plot` | Draw a surface distribution or a response curve from a parameter sweep |
+
+[See the gallery](gallery.md) for a lift polar, magnetic circuit and heat sink.
 
 ## The editor
 
@@ -63,7 +53,7 @@ an import map, no bundler:
 <fs-geometry-2d bounds="-1,-1,2,1" mode="spline"></fs-geometry-2d>
 ```
 
-Reads and writes `element.polygon` as protocol JSON, emits `change` on every edit. Points
+Read or assign `element.value` for the whole geometry. Use `element.controlPoints` to edit the handles. The editor emits `change` on each committed edit. Points
 are draggable with mouse or keyboard, `mode="spline"` samples a closed centripetal
 Catmull–Rom curve through them, and undo/redo is built in.
 
@@ -79,13 +69,12 @@ the server rejects.
 <fs-viewer field="psi" colormap="viridis" contours="12"></fs-viewer>
 ```
 
-Set `element.result` to a result envelope and it renders. It handles both result kinds,
+Set `element.result` to a result envelope and it renders. It handles `grid2d` and `mesh2d`,
 draws a colorbar and iso-contours, and probes values on hover. `element.fields` lists the
 field names in the current result, which is what you build a selector from.
 
-Canvas, not vtk.js: every result kind is 2D today, and a multi-megabyte WebGL toolkit
-would dominate the embed footprint. The drawing surface is isolated so a WebGL backend
-can land when a 3D result kind does.
+For a solid, request a plane with the `slice` field query and show the resulting grid.
+See [how the protocol handles 3D](adr/0006-three-dimensions.md).
 
 ### Making it explorable
 
