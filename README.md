@@ -2,30 +2,32 @@
   <img src="logo.png" alt="Fenix Spoon" width="420">
 </p>
 
-**A Swiss-army toolkit for building web-based engineering applications powered by [FEniCSx](https://fenicsproject.org/).**
+**Build web applications around Python and [FEniCSx](https://fenicsproject.org/) solvers.**
 
-📖 **[Documentation](https://mandaloriat.github.io/fenix-spoon/)** — get started by
-[embedding the widgets](https://mandaloriat.github.io/fenix-spoon/start-embed-widgets/),
-[deploying the server](https://mandaloriat.github.io/fenix-spoon/start-deploy-server/), or
-[writing a solver adapter](https://mandaloriat.github.io/fenix-spoon/start-write-a-solver/).
+[Try Spoon Physics](https://lab.andolfatto.eu/) ·
+[Build a first page](https://mandaloriat.github.io/fenix-spoon/start-embed-widgets/) ·
+[Browse examples](https://mandaloriat.github.io/fenix-spoon/gallery/) ·
+[Documentation](https://mandaloriat.github.io/fenix-spoon/)
 
-Fenix Spoon is an open-source (MIT) toolkit that packages everything you need to put a finite-element
-solver behind a web page: a ready-to-deploy simulation server, a clean HTTP/WebSocket protocol for
-submitting jobs and streaming results, and embeddable browser widgets for geometry input and field
-visualization.
+Explore a [wing](https://lab.andolfatto.eu/experiments/airfoil/), size a
+[heat sink](https://lab.andolfatto.eu/experiments/heatsink/) or calibrate a
+[sensor](https://lab.andolfatto.eu/experiments/sensor/) in the browser.
+[Spoon Physics](https://github.com/mandaloriat/spoon-physics) provides the exercises and their
+adapters. This repository provides the MIT-licensed toolkit behind them.
 
-The canonical use case: an engineer opens a web page, drags the control points of a 2D airfoil (or a
-solenoid cross-section), presses *Run*, and watches the simulation result appear live — no local
-installation, no desktop tooling, just a browser talking to a FEniCSx server.
+| To get started | Open |
+|---|---|
+| Send a shape and display the computed field | [One HTML file](examples/first-solve/index.html) |
+| Use your own physics | [Write a solver adapter](docs/start-write-a-solver.md) |
+| Run a study outside the browser | [CLI and Python](docs/10-cli-and-python.md) or [MCP](docs/09-mcp.md) |
+| Run jobs for a team | [Deploy the server](docs/start-deploy-server.md) |
 
-The browser is the first client, not the only planned one. The same declarative core — named
-solvers, typed parameters, jobs, results — is meant to be drivable from a local process too:
-scripts, CLI, and software agents on a machine that already has FEniCSx, over a structured local
-interface with compact answers instead of a web app. That direction is
-[M2.5](docs/03-roadmap.md#m25-local-automation-and-agent-interface), designed in
-[docs/07-local-agent-interface.md](docs/07-local-agent-interface.md). **All ten of its items have
-landed** — the transport-neutral core, progressive capability discovery, the local workspace,
-compact results, the result cache, the study abstraction, and **both local transports**. `fenix-spoon rpc --stdio`
+## How it works
+
+The same named solvers, typed parameters, jobs and results are available across transports.
+A browser submits a design over HTTP and receives progress over WebSocket. A local client can
+work over stdio with a versioned design and ask for a single metric.
+`fenix-spoon rpc --stdio`
 speaks [JSON-RPC 2.0 over pipes](docs/08-json-rpc.md) with no port opened and no web framework
 imported, so a script can ask what this installation can simulate, keep its designs under stable
 ids, patch one control point of a geometry, re-solve by reference, read back an answer in a few
@@ -41,7 +43,7 @@ and the FEniCSx solver.
 > temperature-dependent heat conduction, linear elasticity, axisymmetric electrostatics, modal
 > analysis, and 3-D DC conduction) and three of them have demo
 > pages, the four browser packages — SDK, geometry editor,
-> field viewer and curve plot — are published from `client/`, and the airfoil demo is built from
+> field viewer and curve plot — are built from `client/`, and the airfoil demo is built from
 > them.
 > Pure-NumPy mock solvers mirror every FEniCSx one, so the full loop (edit geometry → submit →
 > stream progress → render field) runs without installing FEniCSx at all. Jobs now persist
@@ -81,10 +83,10 @@ and the FEniCSx solver.
 
 ## Why
 
-Deploying FEniCS behind a web UI today means hand-rolling the same stack every time: a Docker image
-with dolfinx, an API server, a job queue, a serialization format for meshes and fields, and a
-JavaScript viewer. All the ingredients exist in the open-source ecosystem, but there is no glue —
-see the [state-of-the-art survey](docs/01-state-of-the-art.md). Fenix Spoon is that glue.
+An engineering app usually needs geometry input, meshing, solver execution, progress events
+and visualisation. Fenix Spoon connects these through a versioned contract. A team can change
+its solver or UI independently and reuse the same jobs for parameter sweeps and automation.
+See the [comparison with related projects](docs/01-state-of-the-art.md).
 
 ## What's in the box
 
@@ -124,22 +126,19 @@ see the [state-of-the-art survey](docs/01-state-of-the-art.md). Fenix Spoon is t
 
 ## Quickstart (no FEniCSx required)
 
-```bash
-cd server
-pip install -e ".[dev]"
-uvicorn fenixspoon.main:app --reload
-```
-
-Then open <http://localhost:8000/> for the demo index — drag the airfoil's control points and
-watch the flow field update, or resize a solenoid's iron core and watch the flux redistribute.
-API docs (OpenAPI) live at <http://localhost:8000/docs>.
-
-The widget-based airfoil page additionally needs the browser packages built; the server then
-serves them at `/packages/`:
+From the repository root with an activated Python 3.11+ environment, run
 
 ```bash
-npm --prefix client install && npm --prefix client run build
+python -m pip install -e "./server[dev]"
+npm --prefix client ci
+npm --prefix client run build
+python -m uvicorn fenixspoon.main:app --reload
 ```
+
+Open [your first solve](http://127.0.0.1:8000/demo/first-solve/), the
+[demo index and installed solvers](http://127.0.0.1:8000/demo/) or
+[OpenAPI](http://127.0.0.1:8000/docs). Without Node, skip the two npm commands
+and use the [standalone airfoil](http://127.0.0.1:8000/demo/airfoil-2d/index-vanilla.html).
 
 With Docker (full FEniCSx runtime):
 
@@ -222,7 +221,7 @@ serialization formats), is in [`docs/02-architecture.md`](docs/02-architecture.m
 ├── docs/               # Survey, architecture, roadmap, wire protocol
 ├── protocol/fixtures/  # Shared conformance corpus — read by both pytest and vitest
 ├── server/             # Python package `fenixspoon` (FastAPI app + solvers) and tests
-├── client/             # npm workspace: @fenix-spoon/{client,geometry-2d,viewer}
+├── client/             # npm workspace: @fenix-spoon/{client,geometry-2d,viewer,plot}
 ├── examples/           # Self-contained browser demos (airfoil, solenoid, heat sink, polar)
 └── docker-compose.yml
 ```

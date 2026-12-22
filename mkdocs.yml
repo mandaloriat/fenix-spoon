@@ -30,6 +30,10 @@ theme:
 markdown_extensions:
   - admonition
   - attr_list
+  - md_in_html
+  - pymdownx.snippets:
+      base_path: [examples/first-solve]
+      check_paths: true
   - tables
   - toc:
       permalink: true
@@ -70,6 +74,7 @@ nav:
           - 0003 — The axis label: adr/0003-axisymmetric-axis-label.md
           - 0004 — A mode is not an instant: adr/0004-a-mode-is-not-an-instant.md
           - 0005 — Thin about physics: adr/0005-thin-about-physics-thick-about-claims.md
+          - 0006 — Three dimensions: adr/0006-three-dimensions.md
 
 # Every warning is an error: a broken internal link in the docs is a bug like any other,
 # and the whole point of this site is that following it gets you somewhere.

@@ -1471,7 +1471,7 @@ second protocol. Each is driven by
 - ~~**One-dimensional results.**~~ Landed in 1.5 — see
   [one-dimensional results](#one-dimensional-results).
 - ~~**Declared assumptions.**~~ Landed in 1.5 — see [assumptions](#assumptions).
-- ~~**A curve widget.**~~ Shipped as [`@fenix-spoon/plot`](../client/packages/plot/) — axes with
+- ~~**A curve widget.**~~ Shipped as [`@fenix-spoon/plot`](https://github.com/mandaloriat/fenix-spoon/tree/main/client/packages/plot) — axes with
   round ticks, a legend, a hover readout and an opt-in inverted `y`. **No protocol change**: it
   draws numbers 1.5 already carried, which is the same relationship `<fs-viewer>`'s explorable
   tools have to 1.1. `invert-y` is an attribute rather than something inferred from a trace

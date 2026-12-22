@@ -1,70 +1,144 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Fenix Spoon — demos</title>
+<title>Examples and solvers · Fenix Spoon</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  :root { color-scheme: light dark; }
-  body { font-family: system-ui, sans-serif; margin: 0; padding: 2rem 1.5rem; max-width: 760px;
-         margin-inline: auto; line-height: 1.5; }
-  h1 { font-size: 1.4rem; margin-bottom: 0.25rem; }
-  .sub { opacity: 0.7; margin-top: 0; }
-  ul { list-style: none; padding: 0; }
-  li { border: 1px solid #8884; border-radius: 8px; padding: 1rem 1.2rem; margin: 0.8rem 0; }
-  li a { font-size: 1.05rem; font-weight: 600; text-decoration: none; color: #3b82f6; }
-  li p { margin: 0.4rem 0 0; font-size: 0.9rem; opacity: 0.8; }
-  code { font-size: 0.85em; }
-  footer { margin-top: 2rem; font-size: 0.85rem; opacity: 0.7; }
+  :root { color-scheme: dark; --ink: #eaf1f6; --muted: #b1c0d0; --accent: #52e4ce; --line: #2b3949; }
+  * { box-sizing: border-box; }
+  body { margin: auto; padding: 0 clamp(1rem, 5vw, 4rem) 4rem; max-width: 76rem;
+         background: #0a1018; color: var(--ink); font: 1rem/1.5 system-ui; overflow-wrap: anywhere; }
+  a { color: var(--accent); text-underline-offset: .25em; }
+  a:hover { color: white; }
+  :focus-visible { outline: 3px solid #ffc765; outline-offset: 4px; }
+  header, nav, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .9rem 1.5rem; }
+  header { padding: 1.25rem 0; justify-content: space-between; border-bottom: 1px solid var(--line); }
+  header strong, .label { font: bold .8rem/1.4 monospace; text-transform: uppercase; letter-spacing: .12em; }
+  .label { color: var(--accent); }
+  nav a, .actions a { font-size: .925rem; font-weight: 550; text-decoration: none; }
+  nav a { color: var(--muted); }
+  .intro { padding: 3rem 0; display: grid; grid-template-columns: 1.15fr 1fr;
+           gap: 2rem; align-items: center; }
+  .intro pre { border-left: 2px solid var(--accent); padding: 1.5rem;
+               background: #101a26; line-height: 1.8; margin: 0; }
+  .intro pre span { color: #ffd795; }
+  .intro pre b { color: var(--accent); font-weight: normal; }
+  h1, h2, h3 { margin: 0; letter-spacing: -.035em; line-height: 1.15; }
+  h1 { font-size: clamp(2.1rem, 5vw, 3.65rem); text-wrap: balance; }
+  h2 { font-size: 1.55rem; }
+  p { color: var(--muted); margin: .6rem 0 1rem; max-width: 72ch; }
+  .intro p { font-size: 1.1rem; max-width: 60ch; margin: 1.1rem 0 1.5rem; }
+  .primary { color: #071219; padding: .8rem 1.25rem; background: var(--accent); border-radius: .25rem; }
+  .primary:hover { color: #071219; background: #9ff7ea; }
+  #build { margin: 0 0 2rem; padding-left: 1rem; border-left: 3px solid #ffc765; }
+  pre { font-size: .875rem; white-space: pre-wrap; color: #b3dbff; }
+  #examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,14rem), 1fr));
+              gap: 1px; background: var(--line); border: 1px solid var(--line); margin: 1rem 0 2.5rem; }
+  article, #catalogue { background: #101a26; padding: 1.35rem; }
+  article h3 { margin: .5rem 0; }
+  article p { font-size: .94rem; }
+  article a { color: var(--ink); text-decoration-color: #506177; }
+  article a:hover { color: var(--accent); }
+  #catalogue { border: 1px solid var(--line); margin-top: 1rem; display: grid;
+               grid-template-columns: minmax(14rem, 1fr) minmax(0, 2fr); gap: 1.5rem; }
+  select { display: block; width: 100%; padding: .75rem; background: #0a1018; color: var(--ink);
+           font: inherit; border: 1px solid #4e6378; margin: .75rem 0; }
+  #identity { font: .9rem/1.65 monospace; white-space: pre-line; }
+  #description { font-size: .95rem; }
+  details { border-top: 1px solid var(--line); }
+  summary { cursor: pointer; padding: .75rem 0; font-weight: 600; }
+  summary::marker { color: var(--accent); }
+  dt { color: #b3dbff; font-family: monospace; }
+  dd { margin: .15rem 0 1rem; color: var(--muted); }
+  @media(max-width: 57rem) {
+    .intro { display: block; }
+    .intro pre { display: none; }
+    h1 { max-width: 19ch; }
+  }
+  @media(max-width: 45rem) {
+    #catalogue { grid-template-columns: minmax(0, 1fr); gap: .8rem; }
+    .intro { padding: 2rem 0; }
+  }
 </style>
 </head>
 <body>
-<h1>Fenix Spoon 🥄 — demos</h1>
-<p class="sub">Browser front-ends talking to a FEniCSx-backed simulation server over the
-Fenix Spoon wire protocol.</p>
-
-<ul>
-  <li>
-    <a href="airfoil-2d/index.html">Airfoil — 2D potential flow</a>
-    <p>Drag the control points of an airfoil and watch the flow field update. Built from the
-    published packages: <code>@fenix-spoon/client</code>, <code>&lt;fs-geometry-2d&gt;</code> and
-    <code>&lt;fs-viewer&gt;</code>. Needs <code>npm --prefix client run build</code> first.</p>
-  </li>
-  <li>
-    <a href="airfoil-2d/index-vanilla.html">Airfoil — zero-dependency version</a>
-    <p>The same problem in one self-contained HTML file with no build step and no packages —
-    the reference implementation of the protocol, and the thing to read when you want to see
-    exactly what goes over the wire.</p>
-  </li>
-  <li>
-    <a href="solenoid-2d/index.html">Solenoid — 2D magnetostatics</a>
-    <p>Resize an iron core inside a current-carrying coil and watch the flux redistribute.
-    Demonstrates the <code>regions2d</code> geometry (multiple material regions), per-region
-    physics on a tagged FEM mesh, and field-line contours.</p>
-  </li>
-  <li>
-    <a href="heat-sink-2d/index.html">Heat sink — conduction with convective cooling</a>
-    <p>Add fins to an aluminium heat sink and watch the chip temperature fall — about 5× from
-    none to twelve. The one demo whose <strong>controls are generated from the solver's
-    <code>params_schema</code></strong> rather than written by hand, so a solver that gains a
-    parameter gains a slider here for free. Also shows a solver that treats the background as a
-    boundary condition instead of a region: the air is never solved, and the result's
-    <code>mask</code> says so.</p>
-  </li>
-  <li>
-    <a href="polar-sweep/index.html">Lift polar — a parameter sweep, driven from the page</a>
-    <p>Sweep the angle of attack and get a curve instead of a picture. The only demo that keeps
-    its <strong>geometry, design and study on the server under stable ids</strong> and names them
-    rather than resending them, so a second sweep costs nothing and widening the range solves
-    only the angles that are new. Shows the workspace and study routes added in protocol 1.10
-    and 1.11, and feeds <code>&lt;fs-plot&gt;</code> the study's <code>Series1DData</code>
-    unmodified.</p>
-  </li>
-</ul>
-
-<footer>
-The vanilla pages are single self-contained HTML files with no build step, and they stay in
-the repository as the readable reference for what goes over the wire.
-</footer>
+<header>
+  <strong>Fenix Spoon</strong>
+  <nav aria-label="Resources">
+    <a href="#solvers">Solvers</a>
+    <a href="/docs">API</a>
+    <a href="https://mandaloriat.github.io/fenix-spoon/">Guides</a>
+    <a href="https://lab.andolfatto.eu/">Spoon Physics</a>
+  </nav>
+</header>
+<main>
+  <section class="intro">
+    <div>
+      <h1>From a shape to a flow field.</h1>
+      <p>Move a point on a profile, run a NumPy preview and probe the air speed.
+         The complete example fits in one HTML file.</p>
+      <div class="actions">
+        <a class="primary" id="start" href="first-solve/">Run your first example →</a>
+        <a href="https://mandaloriat.github.io/fenix-spoon/start-embed-widgets/">Read the code</a>
+      </div>
+    </div>
+    <pre><code><b>const</b> geometry = editor.value;
+<b>const</b> job = <b>await</b> client.submit({
+  solver: <span>'mock.laplace2d'</span>,
+  geometry,
+  params: { alpha: <span>4</span>, resolution: <span>128</span>,
+            write_vtk: <span>false</span> },
+});
+viewer.geometry = geometry;
+viewer.result = <b>await</b> job.wait();</code></pre>
+  </section>
+  <aside id="build" hidden>
+    <strong>Some widgets are unavailable.</strong>
+    <p>Use the standalone airflow and solenoid examples now. For all examples, build the packages
+       from the repository root and restart the server.</p>
+    <pre>npm --prefix client ci
+npm --prefix client run build</pre>
+  </aside>
+  <h2>Explore the examples</h2>
+  <div id="examples">
+    <article>
+      <span class="label">Geometry editor</span>
+      <h3><a href="airfoil-2d/index.html">Airfoil</a></h3>
+      <p>Drag a control point and see how the pressure changes around the profile.</p>
+      <a href="airfoil-2d/index-vanilla.html">Standalone version</a>
+    </article>
+    <article>
+      <span class="label">Parameter sweep</span>
+      <h3><a href="polar-sweep/index.html">Lift polar</a></h3>
+      <p>Plot lift against angle of attack. Widen the sweep and reuse the cases already solved.</p>
+    </article>
+    <article>
+      <span class="label">Generated controls</span>
+      <h3><a href="heat-sink-2d/index.html">Heat sink</a></h3>
+      <p>Vary the number of fins and check the chip temperature. The solver schema supplies the controls.</p>
+    </article>
+    <article>
+      <span class="label">Material regions</span>
+      <h3><a href="solenoid-2d/index.html">Solenoid</a></h3>
+      <p>Resize the iron core inside a coil and follow the magnetic flux lines.</p>
+      <span>Standalone HTML</span>
+    </article>
+  </div>
+  <h2 id="solvers">Solvers on this server</h2>
+  <div id="catalogue">
+    <div>
+      <label class="label" for="solver">Installed solvers</label>
+      <select id="solver" disabled></select>
+      <p id="identity"></p>
+      <a href="/api/v1/capabilities">Catalogue JSON</a>
+    </div>
+    <div>
+      <div id="status" role="status">Reading the catalogue…</div>
+      <div id="description"></div>
+    </div>
+  </div>
+</main>
+<script type="module" src="./catalogue.js"></script>
 </body>
 </html>
