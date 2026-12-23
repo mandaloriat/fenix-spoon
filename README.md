@@ -22,6 +22,42 @@ adapters. This repository provides the MIT-licensed toolkit behind them.
 | Run a study outside the browser | [CLI and Python](docs/10-cli-and-python.md) or [MCP](docs/09-mcp.md) |
 | Run jobs for a team | [Deploy the server](docs/start-deploy-server.md) |
 
+## Time response and stability
+
+Use [fenixspoon.dynamics](server/fenixspoon/dynamics.py) directly in a Python
+study or inside a trusted adapter. This small dense system example starts with
+a displacement of 1 m and zero velocity. Positive feedback overcomes the
+initial damping when the gain reaches 0.4 per second.
+
+```python
+import numpy as np
+from fenixspoon.dynamics import first_instability, integrate, modes, transition
+
+def system(gain):
+    return np.array([[0., 1.], [-16., gain - 0.4]])
+
+A = system(0.1)
+times = np.linspace(0, 5, 501)
+history = integrate(lambda t, x: A @ x, [1., 0.], times, max_step=0.005)
+step = transition(A, 0.01)
+np.testing.assert_allclose(step @ history[0], history[1], atol=1e-8)
+print(modes(A)[0].frequency)  # damped frequency in Hz
+hit = first_instability(system, np.linspace(0, 1, 21))
+if hit is not None:
+    print(hit.parameter, hit.mode.omega)  # gain and angular frequency in rad/s
+```
+
+- `integrate` samples an explicit fourth-order Runge–Kutta solution at the
+  requested times. For non-stiff problems check convergence by reducing
+  `max_step`. The caller supplies code locally. No new HTTP endpoint is exposed.
+- `transition` builds a reusable one-step matrix for a constant linear system.
+  Repeated multiplication lets a browser explore different initial conditions.
+- `modes` reports real poles and one pole per conjugate pair, ordered by growth.
+  The ordering can change across a parameter sweep. A zero pole has no damping ratio.
+- `first_instability` bisects the first sampled loss of stability. Start stable
+  and refine the scan grid to check for narrow unstable bands. A real crossing
+  and an oscillatory one have different physical interpretations.
+
 ## How it works
 
 The same named solvers, typed parameters, jobs and results are available across transports.
