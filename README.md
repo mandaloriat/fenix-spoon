@@ -49,6 +49,18 @@ This is a small dense, static interface for trusted Python adapters. It assumes
 symmetric positive definite constrained stiffness. The example uses independent
 strips, a clamped root and free tip. It predicts neither flutter nor stall.
 
+## Distributed beam response
+
+[Cantilever](server/fenixspoon/beam.py) extends the same torsion beam with
+Euler–Bernoulli bending (cubic Hermite elements) and consistent mass.
+Use `mass_modes` on each constrained pencil for a mass-normalised basis.
+`cosine_pulse` propagates a reduced linear system from rest through a smooth
+pulse and free response. Supply aerodynamic feedback through the reduced
+stiffness and damping matrices. For section cuts, pass net loads to `cuts`,
+including inertia and damping. The bending inertia map preserves the
+resultant and first moment at each element. Section geometry and stress
+recovery belong to the calling application.
+
 ## Time response and stability
 
 Use [fenixspoon.dynamics](server/fenixspoon/dynamics.py) directly in a Python
