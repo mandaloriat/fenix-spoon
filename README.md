@@ -22,6 +22,33 @@ adapters. This repository provides the MIT-licensed toolkit behind them.
 | Run a study outside the browser | [CLI and Python](docs/10-cli-and-python.md) or [MCP](docs/09-mcp.md) |
 | Run jobs for a team | [Deploy the server](docs/start-deploy-server.md) |
 
+## Static multiphysics coupling
+
+[StaticCoupling](server/fenixspoon/coupling.py) connects a constrained stiffness to a
+station response. Interpolate displacements with H and return integrated loads with
+its transpose to preserve virtual work. Use `iterate(response)` for a black-box
+load law, or `affine(offset, slope)` for local linear feedback. The latter computes
+the first positive loss of stiffness independently of iteration convergence.
+
+For example, couple a [torsion beam](server/fenixspoon/torsion.py) to a section law.
+The serial DOLFINx backend assembles the weak form ∫ GJ θ′ v′ dy. The optional
+`backend="numpy"` integrates the same linear elements independently.
+
+```python
+import numpy as np
+from fenixspoon.torsion import TorsionBeam
+
+beam = TorsionBeam(4.0, np.full(65, 6000.0))  # length [m], nodal GJ [N m²]
+slope = np.full_like(beam.stations, 0.75)  # moment / span / Pa / rad
+study = beam.feedback(np.deg2rad(2) * slope, slope)
+print(study.critical)                      # dynamic pressure [Pa], None if stabilising
+print(np.rad2deg(study.solve(500).state[-1]))  # free-end twist [deg]
+```
+
+This is a small dense, static interface for trusted Python adapters. It assumes
+symmetric positive definite constrained stiffness. The example uses independent
+strips, a clamped root and free tip. It predicts neither flutter nor stall.
+
 ## Time response and stability
 
 Use [fenixspoon.dynamics](server/fenixspoon/dynamics.py) directly in a Python
